@@ -42,20 +42,20 @@ const TT=[
 [5,"12:00","14:00","ana",P,"ior","IOR1, lab D06","E22"],[5,"14:00","16:00","bac",P,"ior","IOR2, lab L501","E22"],[5,"16:00","18:00","phc",P,"ior","IOR2, lab D05","E22"],
 [5,"08:00","10:00","ana",P,"ior","IOR1, lab D06","E23"],[5,"10:00","12:00","phc",P,"ior","IOR2, lab D04","E23"],[5,"16:00","18:00","bac",P,"ior","IOR2, lab L501","E23"],
 [5,"08:00","10:00","phc",P,"ior","IOR2, lab D04","E24"],[5,"12:00","14:00","phy",P,"ior","IOR2, lab L202","E24"],[5,"14:00","16:00","ana",P,"ior","IOR1, lab D06","E24"],
-[5,"18:00","20:00","deo",L,"ior","IOR2, hall not given",ALL,"some","EL"]
+[5,"18:00","20:00","deo",L,"ior","IOR2 building",ALL,"some","EL"]
 ].map(r=>({wd:r[0],s:r[1],e:r[2],subj:r[3],type:r[4],place:r[5],room:r[6],g:r[7].split(" "),wk:r[8]||"",el:!!r[9],sid:[r[0],r[1].replace(":",""),r[3],r[7].replace(/ /g,"-")].join("_")}));
 
 const EXAMS=[
-["phypa","2027-01-12","16:00","","phy","Physiology practical","Two practical tests: ECG and spirometry","ior","Room not given"],
+["phypa","2027-01-12","16:00","","phy","Physiology practical","Two practical tests: ECG and spirometry","ior",""],
 ["anapa","2027-01-13","","","ana","Anatomy practical","Laboratory test","ior","Anatomy lab"],
-["hispa","2027-01-13","15:00","","his","Histology practical","Recognise the type of cell and describe its features","ior","Room not given"],
-["bacpa","2027-01-15","","","bac","Bacteriology practical","MCQ. A mark of 9 or 10 gives an extra point for the final","ior","Room not given"],
+["hispa","2027-01-13","15:00","","his","Histology practical","Recognise the type of cell and describe its features","ior",""],
+["bacpa","2027-01-15","","","bac","Bacteriology practical","MCQ. A mark of 9 or 10 gives an extra point for the final","ior",""],
 ["phc","2027-01-18","17:00","19:00","phc","Primary Health Care","10 MCQ and 1 open question about the lecture","ior","Palade hall, IOR2"],
-["sbs","2027-01-19","15:00","17:00","sbs","Behavioural Sciences","3 open questions","gom","Hall not given","Two documents disagree. The faculty timetable says Gomoiu Hospital; the class file says IOR. Confirm before the day."],
-["ana","2027-01-23","08:00","15:00","ana","Anatomy","Pick 3 topics out of three groups of subjects and solve them","ior","Anatomy lab","","Resits and differences start at 15:00."],
+["sbs","2027-01-19","15:00","17:00","sbs","Behavioural Sciences","3 open questions","gom","","the class file says IOR, but the faculty says Gomoiu Hospital. Ask your group leader before you go."],
+["ana","2027-01-23","08:00","15:00","ana","Anatomy","You pick 3 topics and write about them","ior","Anatomy lab","","If you are taking this exam again, come at 15:00."],
 ["his","2027-01-25","12:00","14:00","his","Histology","MCQ","ior","Palade hall, IOR2"],
-["slp","2027-01-26","16:00","17:00","slp","Sleep Physiology","MCQ","ior","Hall S001","Same time as Health Promotion."],
-["hp","2027-01-26","16:00","18:00","hp","Health Promotion","1 presentation and 1 open question about the lecture","ior","Hall A203","Same time as Sleep Physiology."],
+["slp","2027-01-26","16:00","17:00","slp","Sleep Physiology","MCQ","ior","Hall S001","Health Promotion is at the same time."],
+["hp","2027-01-26","16:00","18:00","hp","Health Promotion","1 presentation and 1 open question about the lecture","ior","Hall A203","Sleep Physiology is at the same time."],
 ["deo","2027-01-27","15:00","17:00","deo","Deontology","Choose a side and share your point of view. Topic: Beginning of life","tn","Media hall, floor 3"],
 ["bac","2027-01-29","12:00","14:00","bac","Bacteriology","MCQ","ior","Hall A103"],
 ["phy","2027-02-01","16:00","18:00","phy","Physiology","MCQ","ior","Hall A203"],

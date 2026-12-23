@@ -109,8 +109,8 @@ function classes(d,g=grp()){
   return out.sort((a,b)=>a.s.localeCompare(b.s));
 }
 const items=(d,g=grp())=>[...classes(d,g),...exams().filter(x=>x.date===d).map(x=>({...x,exam:1,title:x.title+" exam",type:"Exam",color:"",prof:SUBJ[x.subj][2]}))].sort((a,b)=>(a.s||"99").localeCompare(b.s||"99"));
-const where=x=>[x.room,x.place&&PLACES[x.place].n].filter(Boolean).join(", ")||"Place not given";
-const time=x=>x.s?(x.e?`${x.s} to ${x.e}`:x.s):"Hour not given";
+const where=x=>[x.room,x.place&&PLACES[x.place].n].filter(Boolean).join(", ")||"Place not known yet";
+const time=x=>x.s?(x.e?`${x.s} to ${x.e}`:x.s):"Time not known yet";
 const gmap=k=>"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(PLACES[k].q);
 const nextDay=d=>{for(let i=0;i<120;i++,d=add(d,1))if(items(d).some(x=>!x.off))return d;return null};
 const wkText=x=>x.wk==="some"?"Not every week":x.wk.endsWith("?")?`Week pattern to confirm`:x.wk?`${x.wk[0].toUpperCase()+x.wk.slice(1)} weeks`:"";
@@ -182,68 +182,63 @@ function mapView(host,mini){
 }
 
 /* ---------- views ---------- */
-const row=x=>`<button class="item" data-open="${esc(x.exam?"exam":"class")}" data-id="${esc(x.exam?x.id:x.sid)}" data-date="${x.date}">
-<time>${x.s?esc(x.s):"?"}<small>${x.e?"to "+esc(x.e):x.s?"":"no hour"}</small></time>
-<span class="bd ${x.exam?"ex":""}" style="${x.color?`--c:${x.color}`:""}"><b class="${x.off?"off":""}">${esc(x.title)}</b><span>${esc(x.type)}${x.off?", cancelled":""}${x.ed?", changed by your group leader":""}${wkText(x)?" · "+wkText(x):""}</span>
-<span><strong>${esc(where(x))}</strong></span>${x.place?`<span>${esc(PLACES[x.place].a)}</span>`:""}${x.note?`<span>Note: ${esc(x.note)}</span>`:""}</span></button>`;
+const KIND={Lecture:"Lecture, all groups together",Seminar:"Seminar, small group",Practical:"Practical, only your group",Exam:"Exam"};
+const go=(k,main)=>k?`<a class="btn ${main?"main":""}" href="${gmap(k)}" target="_blank" rel="noopener">Take me there</a>`:"";
+const plain=x=>x.wk==="some"?"Not every week. Ask your group leader.":x.wk.endsWith("?")?"Ask your group leader if it is on this week.":"";
+const card=x=>`<article class="card ${x.exam?"ex":""} ${x.off?"gone":""}" style="${x.color?`--c:${x.color}`:""}"><button data-open="${x.exam?"exam":"class"}" data-id="${esc(x.exam?x.id:x.sid)}" data-date="${x.date}"><time>${x.s?esc(x.s):"Time?"}</time><span><b>${esc(x.title)}</b>${x.off?`<strong>Cancelled. Do not come.</strong>`:`<span class="rm">${esc(x.room||"Room not known yet")}</span><span>${x.place?esc(PLACES[x.place].n):"Place not known yet"}</span>${x.e?`<span>Ends at ${esc(x.e)}</span>`:""}${x.s?"":"<span>Time not known yet</span>"}${x.ed?"<strong>Changed by your group leader</strong>":""}${x.wk&&plain(x)?`<em>${plain(x)}</em>`:""}${x.note?`<em>${esc(x.note)}</em>`:""}`}</span></button></article>`;
 function dayList(l){
   let h="",p=null;
   for(const x of l){
-    if(p&&!x.off&&p.place&&x.place&&p.place!==x.place&&p.e&&x.s){
-      const g=mins(x.s)-mins(p.e),k=km(PLACES[p.place].ll,PLACES[x.place].ll);
-      h+=`<p class="gap ${g<k*12?"bad":""}">Change of building: ${g<=0?"no break":g+" minutes"} to get from ${esc(PLACES[p.place].n)} to ${esc(PLACES[x.place].n)}, about ${k.toFixed(1)} km in a straight line.</p>`}
-    h+=row(x);if(!x.off)p=x}
-  return h;
+    if(p&&!x.off&&p.e&&x.s&&mins(x.s)<mins(p.e))h+=`<p class="gap bad">Careful: the next one starts before this one ends. Ask your group leader.</p>`;
+    else if(p&&!x.off&&p.place&&x.place&&p.place!==x.place&&p.e&&x.s){
+      const g=mins(x.s)-mins(p.e),hurry=g<km(PLACES[p.place].ll,PLACES[x.place].ll)*12;
+      h+=`<p class="gap ${hurry?"bad":""}">${hurry?"Hurry! ":""}Now go to ${esc(PLACES[x.place].n)}. ${g<=0?"There is no break.":`You have ${g>=60?`${Math.floor(g/60)} hour${g>=120?"s":""}${g%60?` and ${g%60} minutes`:""}`:g+" minutes"}.`}</p>`}
+    h+=card(x);if(!x.off)p=x}
+  return `<div class="cards">${h}</div>`;
 }
-const newsBox=()=>Object.entries(data.news).filter(([,n])=>(n.g==="all"||n.g===grp())&&(!n.until||n.until>=today())).map(([id,n])=>`<div class="news"><p>${esc(n.text)}</p>${edit?`<button class="btn" data-act="unnews" data-id="${esc(id)}">Remove</button>`:""}</div>`).join("");
+const newsBox=()=>Object.entries(data.news).filter(([,n])=>(n.g==="all"||n.g===grp())&&(!n.until||n.until>=today())).map(([id,n])=>`<div class="news"><p><b>From your group leader:</b><br>${esc(n.text)}</p>${edit?`<button class="btn" data-act="unnews" data-id="${esc(id)}">Remove</button>`:""}</div>`).join("");
+const inDays=n=>n===0?"today":n===1?"tomorrow":`in ${n} days`;
+function vPick(){
+  $("v-pick").innerHTML=`<h1>Which group are you in?</h1><div class="pick">${GROUPS.map(g=>`<button data-grp="${g}">${g}</button>`).join("")}</div><p class="lead">You only choose once. You can change it later at the top.</p>`;
+}
 let mini;
 function vDay(){
-  const t=today(),d=V.day||clamp(add(t,1)),l=items(d),st=status(d),rel=d===t?"Today":d===add(t,1)?"Tomorrow":d>t?`In ${diff(t,d)} days`:`${diff(d,t)} days ago`;
-  const live=l.filter(x=>!x.off),nx=live.length?null:nextDay(add(d,1)),shown=live.length?l:nx?items(nx):[];
-  const ks=[...new Set(shown.filter(x=>!x.off&&x.place).map(x=>x.place))];
-  const ex=exams().find(x=>x.date>t),wkn=weekNo(d);
-  $("v-day").innerHTML=`${V.grp?"":`<div class="news"><p><b>Pick your group</b> at the top of the page. You are looking at E21 for now, and your choice is remembered on this device.</p></div>`}${newsBox()}
-<div class="row"><div><h1>${long(d)}</h1><p class="lead">${rel} for ${grp()}${st.k==="class"&&wkn?`, teaching week ${wkn} (${parity(d)})`:""}</p></div>
-<div class="row push"><button class="btn" data-act="day" data-n="-1" aria-label="Day before">‹</button><button class="btn" data-act="today">Today</button><button class="btn" data-act="tomorrow">Tomorrow</button><button class="btn" data-act="day" data-n="1" aria-label="Day after">›</button></div></div>
-<div class="two"><div>${live.length?`<h2>${live.length} ${live.length>1?"things":"thing"} on, starting ${live[0].s||"at an hour not given"}</h2><p class="mut" style="margin:4px 0 14px">Tap one for details.</p>${dayList(l)}`:
-`<h2>Nothing on. ${st.k==="off"?esc(st.n)+".":st.k==="exam"?"Exam session, no exam this day.":st.sem===2?"The semester 2 timetable is not in the app yet.":""}</h2>${l.length?dayList(l):""}${nx?`<p class="mut" style="margin:10px 0 14px">Next day with something on: <b>${long(nx)}</b></p>${dayList(shown)}`:""}`}</div>
-<div><div class="map mini" id="mini"></div><p class="attr" style="margin-top:6px">© OpenStreetMap contributors, Overture Maps</p><div class="row" style="margin-top:12px">${ks.map(k=>`<a class="btn" href="${gmap(k)}" target="_blank" rel="noopener">Google Maps: ${esc(PLACES[k].n)}</a>`).join("")}</div></div></div>
-<div class="two"><div class="note"><h2>Evening reminder</h2><p>Save your ${grp()} schedule to your phone's calendar. Every evening before a school day it reminds you what is on, when it starts and where.</p>
-<div class="row"><label for="hour">Remind me at</label><select id="hour" class="fit">${["18:00","19:00","20:00","21:00","22:00"].map(h=>`<option ${h===V.hour?"selected":""}>${h}</option>`).join("")}</select>${mode==="wait"?"":!window.claude||dl?`<button class="btn main" data-act="ics">Save calendar file</button>`:`<span class="warn">Saving files is not available in this view.</span>`}</div>
-<p class="sm mut">Open the saved file and add all events. The file is a copy: after a room or time change, save it again.</p></div>
-${ex?`<div class="count"><div class="big">${diff(t,ex.date)}</div><div><h2>days to ${esc(ex.title)}</h2><p>${long(ex.date)}, ${esc(time(ex))}<br>${esc(where(ex))}</p></div></div>`:""}</div>`;
-  mini?.dead();mini=mapView($("mini"),1);mini.set(ks.length?ks:Object.keys(PLACES),ks);
+  const t=today(),tm=add(t,1),d=V.day||clamp(tm),l=items(d),live=l.filter(x=>!x.off),st=status(d);
+  const name=d===t?"Today":d===tm?"Tomorrow":`On ${long(d)}`,nx=live.length?null:nextDay(add(d>t?d:t,1)),sd=live.length?d:nx,shown=live.length?l:nx?items(nx):[];
+  const f=shown.find(x=>!x.off),ks=[...new Set(shown.filter(x=>!x.off&&x.place).map(x=>x.place))],ex=exams().find(x=>x.date>t);
+  const cls=live.filter(x=>!x.exam).length,exs=live.length-cls,what=[exs&&`${exs} exam${exs>1?"s":""}`,cls&&`${cls} class${cls>1?"es":""}`].filter(Boolean).join(" and ");
+  $("v-day").innerHTML=`${newsBox()}<div class="swap" role="group" aria-label="Day"><button class="btn" data-act="today" aria-pressed="${d===t}">Today</button><button class="btn" data-act="tomorrow" aria-pressed="${d===tm}">Tomorrow</button></div>
+<div><h1>${live.length?`${name} you have ${what}`:`${name}: no school`}</h1><p class="lead">${long(d)}${live.length?"":st.k==="off"?`. ${esc(st.n.replace(", national holiday",""))}.`:"."}</p></div>
+${nx?`<h2>Next school day: ${long(nx)} (${inDays(diff(t,nx))})</h2>`:""}
+${f?`<div class="first"><p>${sd===tm?"Tomorrow, be":sd===t?"Today, be":"Be"} here first:</p><div class="big">${f.s||"Time?"}</div><h2>${f.place?esc(PLACES[f.place].n):"Place not known yet"}</h2><p>${[f.room||(f.exam?"Room not known yet":""),f.place&&PLACES[f.place].a].filter(Boolean).map(esc).join("<br>")}</p>${go(f.place)}</div>`:""}
+${shown.length?`<div class="two"><div><h2>${live.length?"The whole day":"What you have"}</h2>${dayList(shown)}</div><div><h2>Where it is</h2><div class="map mini" id="mini"></div><p class="attr">© OpenStreetMap contributors, Overture Maps</p></div></div>`:""}
+<div class="two"><div class="note"><h2>Want a reminder on your phone?</h2><p>Every evening, your phone tells you what you have the next day.</p><div class="row"><label for="hour">Remind me at</label><select id="hour" class="fit">${["18:00","19:00","20:00","21:00","22:00"].map(h=>`<option ${h===V.hour?"selected":""}>${h}</option>`).join("")}</select>${!window.claude||dl?`<button class="btn main" data-act="ics">Yes, remind me</button>`:""}</div>${V.saved?`<ol class="steps"><li><span>Open the file you just got.</span></li><li><span>Tap <b>Add all</b>.</span></li><li><span>Finished!</span></li></ol><p>If your group leader changes a class, do this again.</p>`:""}</div>
+${ex?`<div class="count"><p>Next exam</p><h2>${esc(ex.title)}</h2><div class="big">${inDays(diff(t,ex.date))}</div><p>${long(ex.date)}${ex.s?`, at ${ex.s}`:""}</p><a class="btn" href="#exams">See all exams</a></div>`:""}</div>`;
+  mini?.dead();mini=null;if($("mini")){mini=mapView($("mini"),1);mini.set(ks.length?ks:Object.keys(PLACES),ks)}
 }
+const thisWeek=()=>{const t=today();return monday(clamp(wd(t)%6?t:add(t,2)))};
 function vWeek(){
-  const t=today(),m=V.week||monday(clamp(wd(t)%6?t:add(t,2))),n=weekNo(m),days=[0,1,2,3,4,5,6].map(i=>add(m,i)).filter((d,i)=>i<5||items(d).length);
-  const H0=8,H1=20;
-  const col=d=>{
-    const l=items(d),st=status(d),placed=l.filter(x=>x.s).map(x=>({x,a:mins(x.s),b:x.e?mins(x.e):mins(x.s)+60}));
-    placed.forEach(p=>{const o=placed.filter(q=>q.a<p.b&&q.b>p.a);p.k=o.length;p.i=o.indexOf(p)});
-    const loose=l.filter(x=>!x.s);
-    return `<div class="day ${d===t?"now":""}"><h3>${short(d)}<small>${st.k==="class"?loose.map(x=>`${esc(x.title)}, hour not given`).join("; "):esc(st.n)}</small></h3><div class="slots">${placed.map(({x,a,b,k,i})=>`<button class="blk ${x.exam?"ex":""}" style="--t:${a/60-H0};--d:${(b-a)/60};--k:${k};--i:${i};${x.color?`--c:${x.color}`:""}" data-open="${x.exam?"exam":"class"}" data-id="${esc(x.exam?x.id:x.sid)}" data-date="${d}"><b class="${x.off?"off":""}">${esc(x.title)}</b>${esc(time(x))}<br>${esc(x.type)}${x.off?", cancelled":""}<br>${esc(where(x))}${wkText(x)?`<br>${wkText(x)}`:""}</button>`).join("")||`<p class="free">${st.k==="class"&&st.sem===2?"Timetable not in the app yet":"Free"}</p>`}</div></div>`};
-  $("v-week").innerHTML=`<div class="row"><div><h1>${short(m).slice(4)} to ${short(add(m,6)).slice(4)}</h1><p class="lead">${n?`Teaching week ${n}, ${parity(m)}, group ${grp()}`:esc(status(m).n)+", group "+grp()}</p></div>
-<div class="row push"><button class="btn" data-act="wk" data-n="-7" aria-label="Week before">‹</button><button class="btn" data-act="wk0">This week</button><button class="btn" data-act="wk" data-n="7" aria-label="Week after">›</button></div></div>
-<div class="week" style="--n:${days.length};--h1:54px;--H:${(H1-H0)*54}px"><div class="hrs">${Array.from({length:H1-H0+1},(_,i)=>`<span style="top:${i*54}px">${H0+i}</span>`).join("")}</div>${days.map(col).join("")}</div>
-<div class="row">${edit?`<button class="btn main" data-form="add" data-date="${m}">Add a class</button>`:""}${V.hide.map(s=>`<button class="btn" data-act="show" data-id="${esc(s)}">Show ${esc(SUBJ[s]?.[0])} again</button>`).join("")}</div>
-<div class="note sm"><p><b>What to double-check.</b> The timetable says "odd weeks" and "even weeks" without saying which week is number 1. The app counts from Monday 5 October, which gives exactly 14 teaching weeks.${edit?` <button class="btn" data-act="flip">Swap odd and even</button>`:""}</p>
-<p>Physical Education is drawn as a split cell with no week label, so the app copies the Romanian pattern: E21 and E22 on odd weeks, E23 and E24 on even weeks. Deontology is also a split cell with no label, so it shows every Friday as "not every week".</p>
-<p>Source: <a href="${SRC.tt}" target="_blank" rel="noopener">official Year II timetable, semester 1</a>. Colours are the same as in the original.</p></div>`;
+  const t=today(),m=V.week||thisWeek(),k=diff(thisWeek(),m)/7,n=weekNo(m),days=[0,1,2,3,4,5,6].map(i=>add(m,i)).filter((d,i)=>i<5||items(d).length);
+  $("v-week").innerHTML=`<div><h1>${k===0?"This week":k===1?"Next week":k===-1?"Last week":`Week of ${long(m).replace("Monday ","")}`}</h1><p class="lead">${long(m).replace("Monday ","")} to ${long(add(m,6)).replace("Sunday ","")}</p></div>
+<div class="swap"><button class="btn" data-act="wk" data-n="-7">‹ Before</button>${k?`<button class="btn" data-act="wk0">This week</button>`:""}<button class="btn" data-act="wk" data-n="7">After ›</button></div>
+<div class="week" style="--n:${days.length}">${days.map(d=>{const l=items(d),st=status(d);return `<div class="day"><h2>${WD[wd(d)]}<small>${d===t?"Today":+d.slice(8)+" "+MO[+d.slice(5,7)-1]}</small></h2>${l.length?dayList(l):`<p class="free">${st.k==="class"&&st.sem===2?"Not known yet. The new timetable is not out.":st.k==="off"?`No school. ${esc(st.n.replace(", national holiday",""))}.`:st.k==="exam"?"No exam.":"No school."}</p>`}</div>`}).join("")}</div>
+${edit?`<div class="row"><button class="btn main" data-form="add" data-date="${m}">Add a class</button></div>`:""}${hidden()}
+<details id="dt-week"><summary>Something looks wrong?</summary><p>Ask your group leader first. Then check the <a href="${SRC.tt}" target="_blank" rel="noopener">official timetable</a>.</p>${n?`<p>This is school week ${n}, an ${parity(m)} week. The timetable does not say which week is number 1. We count from Monday 5 October.${edit?` <button class="btn" data-act="flip">Swap odd and even</button>`:""}</p>`:""}<p>Physical Education is every second week, but the timetable does not say which one. Deontology is not every week either.</p></details>`;
 }
+const hidden=()=>V.hide.length?`<div class="row">${V.hide.map(s=>`<button class="btn" data-act="show" data-id="${esc(s)}">Show ${esc(SUBJ[s]?.[0])} again</button>`).join("")}</div>`:"";
+const how=s=>s.replace(/^MCQ/,"Multiple choice questions").replace(/MCQ/g,"multiple choice questions");
 function vExams(){
-  const t=today(),l=exams();let prev=null;
-  $("v-exams").innerHTML=`<h1>${l.filter(x=>x.date>=t).length} exams from ${short((l[0]||EXAMS[0]).date).slice(4)} to ${short((l.at(-1)||EXAMS.at(-1)).date).slice(4)}</h1><p class="lead">Practical tests come first, during the last week of classes. The session itself runs from 18 January to 7 February.</p>
-<div>${l.map(x=>{const g=prev?diff(prev,x.date):null;prev=x.date;const c=clash(x);return `<article class="exam ${x.date<t?"past":""}"><div class="d">${+x.date.slice(8)}<small>${WD[wd(x.date)].slice(0,3)}, ${MO[+x.date.slice(5,7)-1].slice(0,3)}</small></div><div><h3>${esc(x.title)}</h3><p><b class="${x.s?"":"warn"}">${esc(time(x))}</b>, ${esc(where(x))}</p><p>${esc(x.fmt)}</p><p class="mut">${esc(SUBJ[x.subj][2])}${g===null?"":g===0?" · same day as the one above":` · ${g} day${g>1?"s":""} after the one above`}</p>${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${c.length?`<p class="warn">Overlaps with your ${esc(c.map(k=>`${k.title} ${k.type.toLowerCase()} (${time(k)})`).join(" and "))}.</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}</div><button class="btn" data-open="exam" data-id="${x.id}" data-date="${x.date}">Details</button></article>`}).join("")}</div>
-${V.hide.length?`<div class="row">${V.hide.map(s=>`<button class="btn" data-act="show" data-id="${esc(s)}">Show ${esc(SUBJ[s]?.[0])} again</button>`).join("")}</div>`:""}
-<div class="note sm"><p>Dates, professors and formats come from your class file. Hours and halls were checked against the <a href="${SRC.ex}" target="_blank" rel="noopener">faculty's winter session timetable</a>. The practical tests are only in the class file.</p></div>`;
+  const t=today(),l=exams(),left=l.filter(x=>x.date>=t),past=l.filter(x=>x.date<t);
+  const one=x=>{const c=clash(x),n=diff(t,x.date);return `<article class="exam"><div class="d">${+x.date.slice(8)}<small>${MO[+x.date.slice(5,7)-1]}</small></div><div><h2>${esc(x.title)}</h2><p class="when"><b>${WD[wd(x.date)]}${x.s?`, ${esc(time(x))}`:""}</b>${n>=0?` (${inDays(n)})`:""}</p>${x.s?"":`<p class="warn">Time not known yet.</p>`}<p><b>Where:</b> ${esc(where(x))}</p><p><b>What:</b> ${esc(how(x.fmt))}</p>${x.info&&x.id!=="ro"?`<p>${esc(x.info)}</p>`:""}${x.warn?`<p class="warn">Careful: ${esc(x.warn)}</p>`:""}${c.length?`<p class="warn">Careful: you also have ${esc(c.map(k=>`${k.title} (${time(k)})`).join(" and "))} at that time. Ask your group leader.</p>`:""}${x.note?`<p><b>From your group leader:</b> ${esc(x.note)}</p>`:""}<div class="row">${go(x.place)}<button class="btn" data-open="exam" data-id="${x.id}" data-date="${x.date}">More</button></div></div></article>`};
+  $("v-exams").innerHTML=`<div><h1>${left.length?`You have ${left.length} exam${left.length>1?"s":""}`:"No more exams"}</h1>${left.length?`<p class="lead">The first one is ${inDays(diff(t,left[0].date))}.</p>`:""}</div><div class="exams">${left.map(one).join("")}</div>${hidden()}${past.length?`<details id="dt-past"><summary>Exams that are over (${past.length})</summary><div class="exams">${past.map(one).join("")}</div></details>`:""}
+<details id="dt-ex"><summary>Something looks wrong?</summary><p>Ask your group leader first. Then check the <a href="${SRC.ex}" target="_blank" rel="noopener">official exam timetable</a>. The practical tests are only in the class file.</p></details>`;
 }
 let big;
 function vMap(){
-  const used=new Set([...TT.filter(t=>t.g.includes(grp())).map(t=>t.place),...EXAMS.map(x=>x.place)]);
   if(!big)big=mapView($("bigmap"));
-  if(vMap.g!==grp()){vMap.g=grp();big.set(Object.keys(PLACES),[...used])}else big.draw();
-  $("places").innerHTML=Object.entries(PLACES).map(([k,p])=>{const s=[...new Set(TT.filter(t=>t.place===k&&t.g.includes(grp())&&!V.hide.includes(t.subj)).map(t=>`${SUBJ[t.subj][0]} ${t.type.toLowerCase()}`))];
-    return `<li><h3>${esc(p.n)}</h3><p>${esc(p.a)}<br><span class="mut">${esc(p.i)}</span></p><p>${s.length?`${grp()}: ${esc(s.join(", "))}`:""}</p><div class="row"><button class="btn" data-place="${k}">Show on map</button><a class="btn" href="${gmap(k)}" target="_blank" rel="noopener">Open in Google Maps</a></div></li>`}).join("");
+  if(vMap.g!==grp()){vMap.g=grp();big.set(Object.keys(PLACES),Object.keys(PLACES))}else big.draw();
+  $("places").innerHTML=Object.entries(PLACES).map(([k,p])=>{const s=[...new Set(TT.filter(t=>t.place===k&&t.g.includes(grp())&&!V.hide.includes(t.subj)).map(t=>SUBJ[t.subj][0]))];
+    return `<li><h2>${esc(p.n)}</h2><p>${esc(p.a)}</p>${s.length?`<p><b>You have here:</b> ${esc(s.join(", "))}</p>`:""}<div class="row">${go(k,1)}<button class="btn" data-place="${k}">Show on map</button></div></li>`}).join("");
 }
 function message(d,g){
   const l=items(d,g).filter(x=>!x.off),c=items(d,g).filter(x=>x.off),ks=[...new Set(l.map(x=>x.place).filter(Boolean))];
@@ -255,15 +250,16 @@ function vLeader(){
   const names=Object.entries(data.roster).filter(([,r])=>r.g===grp()).sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name)));
   const ad=V.att||clamp(t),as=classes(ad).filter(x=>!x.off),cur=as.find(x=>x.sid===V.sess)||as[0],aid=cur&&`${ad}_${grp()}_${cur.sid}`,abs=data.attendance[aid]?.absent||[];
   const tot=names.map(([id,r])=>{const m=Object.values(data.attendance).filter(a=>a.absent?.includes(id));return[r.name,m.length,m.map(a=>`${a.title}, ${short(a.date)}`).join("; ")]});
-  $("v-leader").innerHTML=`<h1>${edit?`${open.length} things to do for the class`:"Group leader desk"}</h1>
-${edit?`<p class="lead">The dated items come from the calendar, the exam files and the university regulation. Add your own as they come up.</p>
-<div>${tl.map(x=>`<div class="task ${x.done?"done":""}"><input type="checkbox" id="t-${esc(x.id)}" data-task="${esc(x.id)}" ${x.done?"checked":""}><label for="t-${esc(x.id)}"><b>${esc(x.title)}</b><br><span class="mut">${esc(x.note)}</span></label><span class="sm ${!x.done&&x.due&&x.due<=add(t,3)?"warn":"mut"}" style="padding-top:9px">${x.due?short(x.due):""}${x.own?` <button class="btn" data-act="untask" data-id="${esc(x.id)}">Delete</button>`:""}</span></div>`).join("")}</div>
-<div class="row"><button class="btn main" data-form="task">Add a task</button><button class="btn" data-form="news">Post a notice to the class</button><button class="btn" data-form="add" data-date="${clamp(add(t,1))}">Add a class</button></div>
-<p class="mut">To cancel or move one class, open it from Tomorrow or Week. To fill in an exam hour or room, open it from Exams.</p>`:`<p class="lead">Tasks, changes and attendance are only for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn" data-form="signin">Group leader sign-in</button>`:""}`}
-<div class="two"><div class="note"><h2>Message for the group chat</h2><div class="row"><label for="msgd">Day</label><input type="date" id="msgd" class="fit" value="${d}" min="${FIRST}" max="${LAST}"></div><textarea id="msgt" aria-label="Message text">${esc(txt)}</textarea><div class="row"><button class="btn main" data-act="copy">Copy message</button><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Open in WhatsApp</a></div></div>
+  $("v-leader").innerHTML=`<h1>${edit?"Hello, group leader":"Group leader"}</h1>
+${edit?`<p class="lead">What do you want to do?</p>
+<div class="acts"><button class="btn main" data-act="jump" data-id="msgbox">Send tomorrow's message</button><button class="btn main" data-form="news">Tell the class something</button><a class="btn main" href="#week">Change or cancel a class</a><button class="btn main" data-form="add" data-date="${clamp(add(t,1))}">Add a class</button><button class="btn main" data-act="jump" data-id="attbox">Mark who is absent</button></div>
+<p>To change a class or an exam, open it under Week or Exams, then use the buttons under "Group leader".</p>
+<h2>Your to-do list (${open.length} left)</h2><div>${tl.map(x=>`<div class="task ${x.done?"done":""}"><input type="checkbox" id="t-${esc(x.id)}" data-task="${esc(x.id)}" ${x.done?"checked":""}><label for="t-${esc(x.id)}"><b>${esc(x.title)}</b><br><span class="mut">${esc(x.note)}</span></label><span class="sm ${!x.done&&x.due&&x.due<=add(t,3)?"warn":"mut"}" style="padding-top:9px">${x.due?short(x.due):""}${x.own?` <button class="btn" data-act="untask" data-id="${esc(x.id)}">Delete</button>`:""}</span></div>`).join("")}</div>
+<div class="row"><button class="btn" data-form="task">Add to the list</button></div>`:`<p class="lead">This page is for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn" data-form="signin">Group leader sign-in</button>`:""}`}
+<div class="two" id="msgbox"><div class="note"><h2>Message for the group chat</h2><div class="row"><label for="msgd">Day</label><input type="date" id="msgd" class="fit" value="${d}" min="${FIRST}" max="${LAST}"></div><textarea id="msgt" aria-label="Message text">${esc(txt)}</textarea><div class="row"><button class="btn main" data-act="copy">Copy message</button><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Open in WhatsApp</a></div></div>
 <div><h2>Every week</h2><ul>${["Each evening: send tomorrow's message to the group chat.","Monday: look for a new revision of the timetable on the <a href='"+SRC.page+"' target='_blank' rel='noopener'>faculty page</a>.","After each practical: write down who was absent, so nobody drops under 70% without knowing.","If someone was ill: remind them that the medical certificate is due within 3 working days.","When a professor changes a room or hour: change it here first, then post it."].map(x=>`<li style="padding:9px 0;border-top:1px solid var(--line)">${x}</li>`).join("")}</ul>
 <h2 style="margin-top:22px">Faculty secretariat</h2><p style="margin-top:8px">Monday 12:00 to 14:00, Wednesday 10:00 to 12:00, Thursday 12:00 to 14:00<br>Strada Gheorghe Petrașcu 67A<br><a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a><br><a href="tel:+40213161646">+40 21 316 16 46</a></p><p class="sm mut" style="margin-top:8px">Rules quoted here: <a href="${SRC.ects}" target="_blank" rel="noopener">university regulation on student activity</a>, 2023 version.</p></div></div>
-${edit?`<div><h2>Attendance for ${grp()}</h2><p class="mut" style="margin:6px 0 14px">Only the group leader can see names and absences.</p>
+${edit?`<div id="attbox"><h2>Who is absent in ${grp()}?</h2><p class="mut" style="margin:6px 0 14px">Only the group leader can see names and absences.</p>
 ${names.length?`<div class="row"><label for="attd">Day</label><input type="date" id="attd" class="fit" value="${ad}" min="${FIRST}" max="${LAST}">${as.length?`<select id="atts" class="fit" aria-label="Class">${as.map(x=>`<option value="${esc(x.sid)}" ${x===cur?"selected":""}>${esc(x.s+" "+x.title+", "+x.type.toLowerCase())}</option>`).join("")}</select>`:"<span class='mut'>No classes that day.</span>"}</div>
 ${cur?`<p style="margin:14px 0 8px">Tap everyone who is <b>absent</b> (${abs.length} so far):</p><div class="chips">${names.map(([id,r])=>`<button class="btn" data-act="abs" data-id="${esc(id)}" aria-pressed="${abs.includes(id)}">${esc(r.name)}</button>`).join("")}</div>`:""}
 <ul style="margin-top:18px">${tot.filter(x=>x[1]).sort((a,b)=>b[1]-a[1]).map(x=>`<li style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(x[0])}</b>: ${x[1]} absence${x[1]>1?"s":""} <span class="mut">(${esc(x[2])})</span></li>`).join("")}</ul>`:`<p>Add the names of your group once, then mark absences with one tap.</p>`}
@@ -271,17 +267,20 @@ ${cur?`<p style="margin:14px 0 8px">Tap everyone who is <b>absent</b> (${abs.len
 }
 
 function vGuide(){
-  const t=today(),next=INSTAL.find(x=>x[0]>=t);
-  $("v-guide").innerHTML=`<h1>What you need to pass Year II</h1>
-<div class="facts"><div><div class="big">120</div><p><b>credits in total by 20 September</b> to move to Year III. If you are short, you may ask to extend your studies, at most twice in the whole programme.</p></div><div><div class="big">70%</div><p><b>of practicals attended</b> to be allowed into the final exam. With one practical a week for 14 weeks, that means at least 10, so 4 absences at most.</p></div><div><div class="big">3 days</div><p><b>to hand in a medical certificate</b>, counted in working days from the end of the absence, with a written request. Late ones are not accepted.</p></div></div>
-<p class="mut">Physical Education and optional subjects do not count towards the 120 credits.</p>
-<div class="two"><div><h2>Tuition, 2026-2027</h2><p style="margin:8px 0 12px">Year II costs <b>12,500 €</b> for EU students and <b>15,500 €</b> for non-EU students.${next?` Next: ${next[1].toLowerCase()} in <b>${diff(t,next[0])} days</b>.`:""}</p>
-<table class="fees">${INSTAL.map(x=>`<tr class="${x[0]<t?"past":""}"><td>${x[1]}</td><td>${short(x[0])} ${x[0].slice(0,4)}</td></tr>`).join("")}</table><p class="sm mut" style="margin-top:10px">Late payment adds 0.1% per day. Winter exams need the instalments due so far, summer exams need all four. You must also have signed your study contract. Non-EU students pay in full at the start, but in Years II to VI they can choose these instalments.</p></div>
-<div><h2>Exam and lab fees, 2026-2027</h2><table class="fees" style="margin-top:12px">${FEES.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td></tr>`).join("")}</table><p class="sm mut" style="margin-top:10px">Each price is per exam or per lab. You can improve marks in up to 4 subjects a year. Pay before the exam and email the receipt to the secretariat.</p></div></div>
-<div class="two"><div><h2>How subjects are graded</h2><ul>${[["E, final exam","During the exam session. Main subjects combine a practical or oral part with a written test."],["C, colloquium","During or at the end of the teaching period, for example Romanian and Physical Education."],["V, verification","Continuous assessment during the semester, for example Deontology and electives."]].map(x=>`<li style="padding:10px 0;border-top:1px solid var(--line)"><b>${x[0]}</b><br>${x[1]}</li>`).join("")}</ul></div>
-<div class="note"><h2>Who to ask</h2><p><b>Year tutor:</b> Dr Ioana Munteanu<br><a href="mailto:ioana.munteanu@prof.utm.ro">ioana.munteanu@prof.utm.ro</a><br><span class="sm mut">From the 2025-2026 list. Check that it is still the same this year.</span></p><p><b>Secretariat:</b> Monday 12:00 to 14:00, Wednesday 10:00 to 12:00, Thursday 12:00 to 14:00, Strada Gheorghe Petrașcu 67A<br><a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a><br><a href="tel:+40213161646">+40 21 316 16 46</a></p></div></div>
-<div><h2>Later years</h2><details><summary>Credits needed to move up</summary><ul><li>Year III to IV: 165 credits, with at most 15 failed credits from Year III.</li><li>Year IV to V: 240 credits, all of them.</li><li>Year V to VI: 285 credits, with at most 15 failed credits from Year V.</li></ul></details><details><summary>Bachelor thesis check</summary><ul><li>You upload three PDF files: the full thesis, the personal contribution and the summary.</li><li>You get one chance to upload, from your university email account.</li><li>Similarity limits: coefficient 1 up to 50%, coefficient 2 up to 5%.</li><li>You must pass this check before you can enrol for the final licensing exam.</li></ul></details></div>
-<p class="note sm">Fees and dates come from the <a href="${SRC.fees}" target="_blank" rel="noopener">university's fee regulation for 2026-2027</a>. Credits, attendance and grading come from the student guide shared by the class, which describes 2025-2026. If money or a deadline depends on it, confirm with the secretariat.</p>`;
+  const t=today(),next=INSTAL.find(x=>x[0]>=t),fee=n=>FEES[n][1],mail=`<a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a>`;
+  const Q=[["ill","I am ill. What do I do?",`<ol class="steps"><li><span>Tell your group leader.</span></li><li><span>Get a medical certificate from the doctor.</span></li><li><span>Give it to the secretariat with a written request, <b>within 3 working days</b> after you are well.</span></li></ol><p>Late certificates are not accepted.</p>`],
+  ["lab","I missed a practical. Is it bad?",`<p>You must go to <b>70%</b> of the practicals, or you cannot take the exam.</p><p>One practical a week means you can miss <b>4 at most</b> in a semester.</p><p>To do one again, ask the secretariat when. It costs ${fee(5)} each.</p>`],
+  ["fail","I failed an exam. What now?",`<ol class="steps"><li><span>You can take it again in the next resit session.</span></li><li><span>Pay before the exam: ${fee(0)} in session I, ${fee(1)} in session II.</span></li><li><span>Email the receipt to ${mail} before the exam.</span></li></ol><p>For an exam from another year, it costs ${fee(2)}. Without the receipt, you cannot take the exam.</p>`],
+  ["better","I passed, but I want a better mark",`<p>You can try again in up to 4 subjects a year. It costs ${fee(4)} each.</p>`],
+  ["pay","When do I pay for school?",`<table class="fees">${INSTAL.map(x=>`<tr class="${x[0]<t?"past":""}"><td>${x[1]}${x[0]<t?" (date passed)":""}</td><td>${+x[0].slice(8)} ${MO[+x[0].slice(5,7)-1]}</td></tr>`).join("")}</table><p>Year II costs <b>12,500 €</b> for the year if you are from the EU, and <b>15,500 €</b> if you are not.</p><p>If you pay late, you pay a little more every day. If you have not paid what is due, you cannot take the exams.</p>`],
+  ["pass","How do I get into Year III?",`<p>You need <b>120 credits</b> in total by <b>20 September</b>. You get credits when you pass an exam.</p><p>Physical Education and optional subjects do not count.</p><p>Not enough? You can ask to extend your studies, but only twice in all 6 years.</p>`],
+  ["codes","What do E, C and V mean?",`<p><b>E</b> is a big exam in the exam session.</p><p><b>C</b> is a smaller exam near the end of classes, for example Romanian.</p><p><b>V</b> means you are marked during the semester, for example in Deontology.</p>`],
+  ["who","Who can I ask?",`<p><b>First:</b> your group leader.</p><p><b>Then the secretariat</b>, Strada Gheorghe Petrașcu 67A:<br>Monday 12:00 to 14:00<br>Wednesday 10:00 to 12:00<br>Thursday 12:00 to 14:00<br>${mail}<br><a href="tel:+40213161646">+40 21 316 16 46</a></p><p><b>Year tutor:</b> Dr Ioana Munteanu, <a href="mailto:ioana.munteanu@prof.utm.ro">ioana.munteanu@prof.utm.ro</a> (from last year's list)</p>`],
+  ["later","What about Years III to VI?",`<p><b>Credits you need:</b> 165 for Year IV, 240 for Year V, 285 for Year VI.</p><p><b>Final thesis:</b> you upload it only once, from your university email. At most 50% may match other texts on the first check, and 5% on the second.</p>`]];
+  $("v-guide").innerHTML=`<div><h1>What do you need help with?</h1><p class="lead">Tap a question.</p></div>${next?`<div class="note"><p><b>Next payment:</b> ${+next[0].slice(8)} ${MO[+next[0].slice(5,7)-1]}, ${inDays(diff(t,next[0]))}.</p></div>`:""}
+<div class="qs">${Q.map(q=>`<details id="dt-${q[0]}"><summary>${q[1]}</summary>${q[2]}</details>`).join("")}</div>
+<p class="sm mut">Prices are from the <a href="${SRC.fees}" target="_blank" rel="noopener">2026-2027 fee list</a>. The other rules are from the 2025-2026 student guide. Check with the secretariat before you pay.</p>
+<p><a class="btn" href="#leader">I am the group leader</a></p>`;
 }
 
 /* ---------- dialogs ---------- */
@@ -315,9 +314,9 @@ $("dlg").addEventListener("close",()=>dlg=null);
 function openItem(kind,id,date){
   const x=items(date).find(i=>kind==="exam"?i.exam&&i.id===id:!i.exam&&i.sid===id)||(kind==="exam"&&exams(1).filter(e=>e.id===id).map(e=>({...e,exam:1,title:e.title+" exam",type:"Exam",prof:SUBJ[e.subj][2]}))[0]);
   if(!x)return;const p=PLACES[x.place],ch=data.changes[id+"."+date];
-  $("dlg").innerHTML=`<h2 id="dlgt" class="${x.off?"off":""}">${esc(x.title)}</h2><p>${esc(x.type)}${x.off?", <b>cancelled</b>":""}<br><b>${long(x.date)}, ${esc(time(x))}</b></p>
-<p><b>${esc(x.room||"Room not given")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"||x.subj==="pe"?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(x.fmt)}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.el?`<p class="mut">Marked "EL" in the official timetable.</p>`:""}${x.wk?`<p class="mut">${wkText(x)}. See the notes under Week.</p>`:""}
-<div class="row">${p?`<button class="btn" data-place="${x.place}">Show on map</button><a class="btn" href="${gmap(x.place)}" target="_blank" rel="noopener">Open in Google Maps</a>`:""}${x.el||["slp","hp"].includes(x.subj)?`<button class="btn" data-act="hide" data-id="${x.subj}">I don't take this, hide it</button>`:""}</div>
+  $("dlg").innerHTML=`<h2 id="dlgt" class="${x.off?"off":""}">${esc(x.title)}</h2><p>${esc(KIND[x.type]||x.type)}${x.off?"<br><b>Cancelled</b>":""}<br><b>${long(x.date)}, ${esc(time(x))}</b></p>
+<p><b>${esc(x.room||"Room not known yet")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"||x.subj==="pe"?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(how(x.fmt))}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.wk&&plain(x)?`<p>${plain(x)}</p>`:""}
+<div class="row">${p?`<button class="btn" data-place="${x.place}">Show on map</button><a class="btn" href="${gmap(x.place)}" target="_blank" rel="noopener">Take me there</a>`:""}${x.el||["slp","hp"].includes(x.subj)?`<button class="btn" data-act="hide" data-id="${x.subj}">I don't have this subject</button>`:""}</div>
 ${edit?`<div class="row note"><b>Group leader</b>${x.exam?`<button class="btn" data-form="exam" data-id="${x.id}">Change details</button>`:`${x.off||x.add?"":`<button class="btn" data-form="edit" data-id="${esc(id)}" data-date="${date}">Change this day</button>`}${ch?`<button class="btn" data-act="restore" data-id="${esc(id+"."+date)}">Undo the change</button>`:""}${x.off?"":`<button class="btn" data-act="cancel" data-id="${esc(id+"."+date)}">Cancel this day</button>`}${x.add?`<button class="btn" data-act="drop" data-id="${esc(id)}">Delete this class</button>`:""}`}</div>`:""}
 <button class="btn" data-act="close">Close</button>`;
   if(!$("dlg").open)$("dlg").showModal();
@@ -345,34 +344,34 @@ function ics(){
 }
 async function saveIcs(){
   const[txt,n]=ics(),name=`year2-${grp()}.ics`;if(!n)return toast("There are no more classes or exams to save.");
-  if(!window.claude){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/calendar"}));a.download=name;a.click();return}
-  try{await dl.save({filename:name,data:txt});toast("Saved. Open the file and add all events to your calendar.")}catch(e){if(e?.code!=="declined")toast("The file could not be saved here. Try from a browser on a computer.")}
+  if(!window.claude){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/calendar"}));a.download=name;a.click();V.saved=1;return render()}
+  try{await dl.save({filename:name,data:txt});V.saved=1;render()}catch(e){if(e?.code!=="declined")toast("The file could not be saved here. Try from a browser on a computer.")}
 }
 
 /* ---------- wiring ---------- */
 const views={day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,leader:vLeader};
 function chrome(){
-  $("grp").innerHTML=GROUPS.map(g=>`<button data-grp="${g}" aria-pressed="${g===V.grp}">${g}</button>`).join("");
-  for(const a of document.querySelectorAll("nav a"))a.hash==="#"+V.view?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current");
-  for(const k in views)$("v-"+k).hidden=k!==V.view;
+  const pick=!V.grp||V.pick;$("grp").textContent=V.grp?`Group ${V.grp} (change)`:"";$("grp").hidden=pick;$("nav").hidden=pick;$("v-pick").hidden=!pick;
+  for(const x of document.querySelectorAll("nav a"))x.hash==="#"+(V.view==="leader"?"guide":V.view)?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current");
+  for(const k in views)$("v-"+k).hidden=pick||k!==V.view;return pick;
 }
 function render(){
   const f=document.activeElement,typing=f?.id==="msgt"&&V.view==="leader";
-  chrome();if(typing){render.late=1;return}
-  const id=f?.id;views[V.view]();if(id&&!$("dlg").open)$(id)?.focus?.({preventScroll:true});
+  if(chrome())return vPick();if(typing){render.late=1;return}
+  const id=f?.id,op=[...document.querySelectorAll("details[open]")].map(x=>x.id);views[V.view]();for(const i of op)$(i)?.setAttribute("open","");if(id&&!$("dlg").open)$(id)?.focus?.({preventScroll:true});
 }
 document.addEventListener("focusout",e=>{if(e.target.id==="msgt"&&render.late){render.late=0;setTimeout(()=>{if(!render.keep)render()},400)}});
 function route(){const h=location.hash.slice(1);V.view=views[h]?h:"day";render();scrollTo(0,0)}
 addEventListener("hashchange",route);
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-grp],[data-act],[data-form],[data-open],[data-place]");if(!b)return;const q=b.dataset,id=q.id;
-  if(q.grp){V.grp=q.grp;mem.set("grp",q.grp);V.sess="";return render()}
+  if(q.grp){V.grp=q.grp;V.pick=0;mem.set("grp",q.grp);V.sess="";render();return scrollTo(0,0)}
   if(q.open)return openItem(q.open,id,q.date);
   if(q.form)return openForm(q.form,{id,date:q.date});
   if(q.place){if($("dlg").open)close();const go=()=>{big.focus(q.place);$("bigmap").scrollIntoView({block:"center"})};if(V.view==="map")go();else{location.hash="map";setTimeout(go,80)}return}
   const t=today();
-  ({day(){V.day=clamp(add(V.day||clamp(add(t,1)),+q.n));render()},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
-    wk(){const m=V.week||monday(clamp(wd(t)%6?t:add(t,2))),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.week=n;render()},wk0(){V.week=null;render()},
+  ({regrp(){V.pick=1;render()},jump(){$(id)?.scrollIntoView({behavior:"smooth"})},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
+    wk(){const m=V.week||thisWeek(),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.week=n;render()},wk0(){V.week=null;render()},
     hide(){V.hide=[...new Set([...V.hide,id])];mem.set("hide",V.hide);close();render()},show(){V.hide=V.hide.filter(x=>x!==id);mem.set("hide",V.hide);render()},
     flip(){save("settings","main",{flip:!data.settings.main?.flip});toast("Odd and even weeks swapped for everyone.")},
     ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,null)},
