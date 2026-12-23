@@ -1,4 +1,5 @@
--- Shared data for the Year II schedule. Only adds schedule_* objects.
+-- Shared data for the Year II schedule. To make someone a group leader: create their account under
+-- Authentication > Users, then insert its id into schedule_leaders.
 create table public.schedule_leaders (uid uuid primary key references auth.users(id) on delete cascade);
 create table public.schedule_docs (
   col text not null check (col in ('changes','exams','news','settings','tasks','roster','attendance')),

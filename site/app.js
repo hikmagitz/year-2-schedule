@@ -57,7 +57,7 @@ async function connect(){
 let auth=mem.get("auth",null),timer=0;
 const api=(p,o={})=>fetch(SITE.url+p,{...o,headers:{apikey:SITE.key,"Content-Type":"application/json",...(auth?{Authorization:"Bearer "+auth.t}:{}),...o.headers}});
 async function token(body,kind){
-  const r=await api("/auth/v1/token?grant_type="+kind,{method:"POST",body:JSON.stringify(body),headers:{Authorization:"Bearer "+SITE.key}}),j=await r.json().catch(()=>({}));
+  const r=await fetch(SITE.url+"/auth/v1/token?grant_type="+kind,{method:"POST",body:JSON.stringify(body),headers:{apikey:SITE.key,"Content-Type":"application/json"}}),j=await r.json().catch(()=>({}));
   if(!r.ok)throw{status:r.status};
   auth={t:j.access_token,r:j.refresh_token,x:Date.now()+(j.expires_in-90)*1000};mem.set("auth",auth);
 }
