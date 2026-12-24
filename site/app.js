@@ -77,6 +77,20 @@ async function authCall(path,body){
   auth={t:j.access_token,r:j.refresh_token,x:Date.now()+(j.expires_in-90)*1000,m:j.user?.email||auth?.m||"",u:j.user?.id||auth?.u};mem.set("auth",auth);
 }
 const token=(body,kind)=>authCall("token?grant_type="+kind,body),signUp=v=>authCall("signup",{email:v.email,password:v.password});
+/* Google sign-in: leave for Google with a one-time secret, come back with ?code= */
+let google=false;
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
+async function toGoogle(){
+  const v=b64(crypto.getRandomValues(new Uint8Array(48))),c=b64(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)));mem.set("pkce",v);
+  location.href=`${SITE.url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(location.origin+location.pathname)}&code_challenge=${c}&code_challenge_method=s256`;
+}
+async function fromGoogle(){
+  const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1)),code=q.get("code"),v=mem.get("pkce",null);
+  if(!code&&!q.get("error")&&!h.get("error"))return;
+  mem.set("pkce",null);history.replaceState(null,"",location.pathname+(h.get("error")?"":location.hash));
+  try{if(!code||!v)throw 0;await authCall("token?grant_type=pkce",{auth_code:code,code_verifier:v});toast("You are signed in.")}catch{toast("Google sign-in did not work. Try again.")}
+}
+const gBtn=()=>google?`<button type="button" class="btn" data-act="google">Continue with Google</button>`:"";
 /* a signed-in person's own choices, readable only by them */
 const mine=()=>({cls:cls().id,grp:V.grp,hide:V.hide,hour:V.hour,list:V.list});
 async function loadMe(){
@@ -105,6 +119,8 @@ async function site(){
     async set(d){await fresh();ok(await api("/rest/v1/schedule_docs?on_conflict=cls,col,id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({cls:cls().id,col,id,data:d})}))},
     async delete(){await fresh();ok(await api(`/rest/v1/schedule_docs?cls=eq.${cls().id}&col=eq.${col}&id=eq.${encodeURIComponent(id)}`,{method:"DELETE"}))}}}};
   render();const go=()=>document.hidden||saving?0:pull().catch(()=>{});
+  api("/auth/v1/settings").then(r=>r.json()).then(s=>{google=!!s.external?.google;if(google&&!$("dlg").open)render()}).catch(()=>{});
+  await fromGoogle();
   await pull().catch(()=>toast("Class changes could not be loaded. The timetable below may be out of date."));
   if(auth)await loadMe().then(()=>pull()).catch(()=>{});
   clearInterval(timer);timer=setInterval(go,60000);document.addEventListener("visibilitychange",go);render();
@@ -318,7 +334,7 @@ ${cur?`<p style="margin:14px 0 8px">Tap everyone who is <b>absent</b> (${abs.len
 <div class="row" style="margin-top:14px"><button class="btn" data-form="roster">${names.length?"Edit the list of names":"Add names"}</button></div></div>`:""}${mode==="site"&&edit?`<button class="btn" data-act="signout">Sign out</button>`:""}`;
 }
 
-const account=()=>mode!=="site"?"":`<div class="note" id="account"><h2>Your account</h2>${auth?`<p>You are signed in as <b>${esc(auth.m||"")}</b>. Your group and choices are saved for all your devices.</p><button class="btn" data-act="signout">Sign out</button>`:`<p>You do not need one. With an account, your group and your choices are the same on your phone and your computer.</p><div class="row"><button class="btn main" data-form="signup">Make an account</button><button class="btn" data-form="signin">Sign in</button></div>`}</div>`;
+const account=()=>mode!=="site"?"":`<div class="note" id="account"><h2>Your account</h2>${auth?`<p>You are signed in as <b>${esc(auth.m||"")}</b>. Your group and choices are saved for all your devices.</p><button class="btn" data-act="signout">Sign out</button>`:`<p>You do not need one. With an account, your group and your choices are the same on your phone and your computer.</p><div class="row"><button class="btn main" data-form="signup">Make an account</button><button class="btn" data-form="signin">Sign in</button>${gBtn()}</div>`}</div>`;
 function vGuide(){
   const t=today(),next=files().INSTAL.find(x=>x[0]>=t),fee=n=>FEES[n][1],mail=`<a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a>`;
   const Q=[["ill","I am ill. What do I do?",`<ol class="steps"><li><span>Tell your group leader.</span></li><li><span>Get a medical certificate from the doctor.</span></li><li><span>Give it to the secretariat with a written request, <b>within 3 working days</b> after you are well.</span></li></ol><p>Late certificates are not accepted.</p>`],
@@ -351,9 +367,9 @@ const forms={
  exam:a=>{const x=exams(1).find(c=>c.id===a.id)||{title:"",date:"",s:"",e:"",place:"ior",room:"",fmt:""},id=x.id||"x"+newId();return{t:x.id?`Change ${x.title} exam`:"Add an exam",b:inp("title","Subject",x.title,"required maxlength=80")+`<div class="grid2">${inp("date","Date",x.date,`type=date required min=${FIRST} max=${LAST}`)+sel("place","Place",PL,x.place)+inp("s","Starts",x.s,"type=time")+inp("e","Ends",x.e,"type=time")}</div>`+inp("room","Room",x.room,"maxlength=80")+inp("fmt","What kind of exam",x.fmt,"maxlength=300")+inp("note","Note for the class",x.note,"maxlength=300")+(x.warn?`<label class="row"><input type="checkbox" name="sure" id="f-sure" value="1" style="width:24px;height:24px"> Confirmed, remove the warning</label>`:""),go:v=>v.s&&v.e&&v.e<=v.s?"The end must be after the start.":save("exams",id,{...v,...(x.own||!x.id?{k:"add"}:{}),sure:!!v.sure||(!!data.exams[id]?.sure&&!x.warn)})}},
  dates:()=>({t:"Change school dates",b:`<p>In an exam session there are no classes.</p><div class="grid2">${Object.entries(dates()).map(([k,d])=>inp(k,DL[k],d,`type=date required min=${FIRST} max=${LAST}`)).join("")}</div>`,go:v=>Object.keys(DATES).some((k,i,l)=>i&&v[k]<v[l[i-1]])?"The dates must go from early to late.":save("settings","dates",v)}),
  off:()=>({t:"Add a day off",b:inp("date","Date","",`type=date required min=${FIRST} max=${LAST}`)+inp("n","Why","No classes","required maxlength=80"),go:v=>save("settings","off",{...data.settings.off,[v.date]:v.n})}),
- signin:()=>({t:"Sign in",ok:"Sign in",b:inp("email","Email","","type=email required autocomplete=username")+inp("password","Password","","type=password required autocomplete=current-password")+`<p class="sm mut">Forgot your password? Ask your group leader to reset it.</p>`,
+ signin:()=>({t:"Sign in",ok:"Sign in",b:gBtn()+inp("email","Email","","type=email required autocomplete=username")+inp("password","Password","","type=password required autocomplete=current-password")+`<p class="sm mut">Forgot your password? Ask your group leader to reset it.</p>`,
    go:v=>{enter(()=>token({email:v.email,password:v.password},"password"),e=>e?.code==="email_not_confirmed"?"Open the email we sent you and confirm your address first.":e?.status===429?"Too many tries. Wait a few minutes.":e?.status?"Wrong email or password.":"No connection. Try again.");return"Signing in…"}}),
- signup:()=>({t:"Make an account",ok:"Make my account",b:inp("email","Email","","type=email required autocomplete=username")+inp("password","New password, 8 letters or more","","type=password required minlength=8 autocomplete=new-password")+`<p class="sm mut">Use a password that you do not use anywhere else. We keep your email, your group and your choices. Nobody in the class can see them. To delete your account, ask your group leader.</p>`,
+ signup:()=>({t:"Make an account",ok:"Make my account",b:gBtn()+inp("email","Email","","type=email required autocomplete=username")+inp("password","New password, 8 letters or more","","type=password required minlength=8 autocomplete=new-password")+`<p class="sm mut">Use a password that you do not use anywhere else. We keep your email, your group and your choices. Nobody in the class can see them. To delete your account, ask your group leader.</p>`,
    go:v=>{enter(()=>signUp(v),e=>e?.done?"Almost done. Open the email we sent you, confirm your address, then sign in.":e?.code==="user_already_exists"?"This email already has an account. Sign in instead.":e?.code==="weak_password"?"This password is too easy. Choose a longer one.":e?.code==="email_address_not_authorized"?"New accounts are not open yet. You can use the site without one.":e?.status===429?"Too many new accounts right now. Try again later.":e?.status?"This did not work. Check your email address.":"No connection. Try again.");return"One moment…"}}),
  task:()=>({t:"Add a task",b:inp("title","What needs doing","","required maxlength=140")+inp("due","By","","type=date")+inp("note","Details","","maxlength=300"),go:v=>save("tasks","x"+newId(),{...v,done:false})}),
  news:()=>({t:"Post a notice",b:F("text","Notice",`<textarea id="f-text" name="text" required maxlength="1000" style="min-height:110px"></textarea>`)+`<div class="grid2">${sel("g","For",GR(),"all")+inp("until","Show until",clamp(add(today(),7)),"type=date")}</div>`,go:v=>save("news","x"+newId(),v)}),
@@ -439,7 +455,7 @@ document.addEventListener("click",e=>{
     hide(){pref("hide",[...new Set([...V.hide,id])]);close();render()},show(){pref("hide",V.hide.filter(x=>x!==id));render()},look(){pref("list",id?1:0);render()},
     goneBase(){close();save("changes",id,{k:"gone"})},goneExam(){close();save("exams",id,files().EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){save("settings","off",{...data.settings.off,[id]:""})},
     flip(){save("settings","main",{...data.settings.main,flip:!data.settings.main?.flip});toast("Odd and even weeks swapped for everyone.")},
-    ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,files().TASKS.some(x=>x.id===id)?{gone:true}:null)},
+    google:()=>toGoogle(),ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,files().TASKS.some(x=>x.id===id)?{gone:true}:null)},
     cancel(){close();save("changes",id,{k:"cancel",note:""});toast("Cancelled for that day. Open it again to undo.")},restore(){close();save("changes",id,null)},drop(){close();save("changes",id,null)},
     async copy(){try{await navigator.clipboard.writeText($("msgt").value);toast("Message copied.")}catch{$("msgt").select();toast("Press Ctrl+C or hold to copy.")}},
     abs(){const d=V.att||clamp(t),l=classes(d).filter(x=>!x.off),c=l.find(x=>x.sid===V.sess)||l[0];if(!c)return;const k=`${d}_${grp()}_${c.sid}`,o=data.attendance[k]?.absent||[],n=o.includes(id)?o.filter(x=>x!==id):[...o,id];save("attendance",k,n.length?{date:d,title:c.title,absent:n}:null)}
