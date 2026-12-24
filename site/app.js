@@ -154,14 +154,18 @@ function tt(g,gone,d=today()){ // the normal week of one group, with the leader'
 }
 const baseDoc=x=>({k:"base",wd:String(x.wd),s:x.s,e:x.e,title:x.title,type:x.type,place:spotOf(x),room:x.room||"",wk:x.wk.replace("?",""),note:x.note||""});
 const dayChange=(x,c)=>{if(!c)return x;if(c.k==="note"){x.note=text(c.note);return x}x.note=text(c.note,x.note);if(c.k==="cancel")x.off=1;if(c.k!=="cancel"||c.to){x.s=okT(c.s)||x.s;x.e=okT(c.e)||x.e;Object.assign(x,spot(c));x.title=text(c.title,x.title);x.ed=1}return x};
+/* An extra class can belong to a course that is already there: `subj` for a course of the class file, `like` for one the leader added. */
+const subjOf=c=>home()&&Object.hasOwn(SUBJ,c.subj||"")?c.subj:"";
+const kin=(x,same)=>{if(x.like)return{sid:x.like};if(!x.add||!x.subj)return null;const l=files().TT.filter(t=>t.subj===x.subj),g=l.filter(t=>x.g?.some(k=>k==="all"||t.g.includes(k)));return[...g,...l].find(t=>t.type===x.type)||(same?null:l[0]||null)};
+const courses=()=>{const m=new Map(home()?Object.keys(SUBJ).map(k=>[k,SUBJ[k][0]]):[]);for(const[id,c]of Object.entries(data.changes))if(c.k==="add"&&c.type!=="Appointment"&&!subjOf(c)&&!c.like&&![...m.values()].some(t=>low(t)===low(text(c.title))))m.set(id,text(c.title,"Class"));return[...m].sort((a,b)=>a[1].localeCompare(b[1]))},low=t=>t.trim().toLowerCase();
 const wkOn=(wk,d)=>(wk!=="odd"&&wk!=="even")||parity(d)===wk;
 function planned(d,g,all){ // what the normal weeks say for this day, before changes for one day. all: also the subjects this person has hidden
   const st=status(d),out=[],w=wd(d),put=x=>out.push({...x,date:d,od:d,bid:x.sid,ck:x.sid+"."+d});
   if(st.k==="class"&&st.sem===1)for(const t of tt(g,0,d))if(t.wd===w&&(all||!isHidden(t.subj,t.ot))&&wkOn(t.wk.replace("?",""),d))put(t);
   for(const[id,doc]of Object.entries(data.changes)){
-    if(doc.k!=="add"||(!all&&V.hide.includes(id)))continue;const c=verAt(doc,d);if(!c||!okT(c.s)||!okT(c.e)||(c.g!=="all"&&c.g!==g))continue;
+    if(doc.k!=="add"||(!all&&(V.hide.includes(id)||V.hide.includes(doc.like))))continue;const c=verAt(doc,d),sj=c&&subjOf(c);if(sj&&!all&&isHidden(sj,c.type))continue;if(!c||!okT(c.s)||!okT(c.e)||(c.g!=="all"&&c.g!==g))continue;
     if(!(c.weekly?wd(c.date)===w&&d>=c.date&&d<=(c.until||LAST)&&st.k==="class"&&semester(d)===semester(c.date)&&wkOn(c.wk,d):c.date===d))continue;
-    put({sid:id,add:1,weekly:!!c.weekly,s:c.s,e:c.e,title:text(c.title,"Class"),type:text(c.type,"Other"),...spot(c),note:text(c.note),color:c.type==="Appointment"?"#cfeeea":"#ffd9b8",prof:"",wk:c.weekly&&WKS.includes(c.wk)?c.wk:"",g:[c.g]});
+    put({sid:id,add:1,weekly:!!c.weekly,s:c.s,e:c.e,title:text(c.title,"Class"),type:text(c.type,"Other"),...spot(c),note:text(c.note),color:sj?SUBJ[sj][1]:c.type==="Appointment"?"#cfeeea":"#ffd9b8",prof:sj?SUBJ[sj][2]:"",...(sj?{subj:sj,ot:c.type}:{}),like:text(c.like),wk:c.weekly&&WKS.includes(c.wk)?c.wk:"",g:[c.g]});
   }
   if(!all&&g===grp())for(const o of V.own)if(o.c===cls().id&&(o.weekly?wd(o.date)===w&&d>=o.date&&d<=(o.until||LAST)&&st.k==="class"&&semester(d)===semester(o.date)&&wkOn(o.wk,d):o.date===d))
     put({sid:"me-"+o.id,mine:1,weekly:!!o.weekly,s:o.s,e:o.e,title:text(o.title,"Class"),type:text(o.type,"Other"),...spot(o),note:text(o.note),color:"#e6dcff",prof:"",wk:o.weekly&&WKS.includes(o.wk)?o.wk:"",g:[g]});
@@ -250,10 +254,10 @@ function mapView(host,mini){
   return{set,draw,focus(k){const[w,h]=size(),[a,b]=XY(PLACES[k].ll);z=.7;ox=w/2-a*z;oy=h/2-b*z;draw()},dead(){mapSize.disconnect()}};
 }
 
-const optional=x=>{const o=y=>data.settings.opt?.[y.bid||y.sid]??!!y.el;if(x.exam){const l=files().TT.filter(t=>t.subj===x.subj);return l.length>0&&l.every(o)}return!x.mine&&o(x)};
+const optional=x=>{const o=y=>data.settings.opt?.[y.bid||y.sid]??!!y.el;if(x.exam){const l=files().TT.filter(t=>t.subj===x.subj);return l.length>0&&l.every(o)}if(x.mine)return false;const k=kin(x);return k&&data.settings.opt?.[x.bid||x.sid]===undefined?o(k):o(x)};
 const optTag=x=>optional(x)?`<span class="tag">Optional</span>`:x.mine?`<span class="tag">Only in your schedule</span>`:"";
 /* is attendance taken in this class? the leader says so for each class; practicals here always need it (70% rule) */
-const needs=x=>{if(x.exam||x.mine||x.type==="Appointment")return"";const v=data.settings.att?.[x.bid||x.sid];return["yes","no","unknown"].includes(v)?v:home()&&x.type==="Practical"?"yes":"unknown"};
+const needs=x=>{if(x.exam||x.mine||x.type==="Appointment")return"";const v=data.settings.att?.[x.bid||x.sid]??data.settings.att?.[kin(x,1)?.sid];return["yes","no","unknown"].includes(v)?v:home()&&x.type==="Practical"?"yes":"unknown"};
 const NEED={yes:["ok","✓","Attendance is taken"],no:["","✕","No attendance"],unknown:["some","?","Attendance: not known yet"]};
 const needTag=x=>{const n=NEED[needs(x)];return n&&!x.off?`<span class="tag ${n[0]}">${n[1]} ${n[2]}</span>`:""},needMark=x=>x.off?"":NEED[needs(x)]?.[1]||"";
 
@@ -329,7 +333,7 @@ ${phone.matches?`<a class="btn" href="#year">See the whole year</a>`:""}${edit?`
 }
 const hidden=()=>`<div><button class="btn" data-act="mine">Choose my classes${V.hide.length?` (some are hidden)`:""}</button></div>`;
 const PART={Lecture:"Lectures",Seminar:"Seminars",Practical:"Practicals",Exam:"Exams",Other:"Other"};
-const parts=k=>[...new Set([...files().TT.filter(t=>t.subj===k).map(t=>t.type),...(files().EXAMS.some(e=>e.subj===k)?["Exam"]:[])])];
+const parts=k=>[...new Set([...files().TT.filter(t=>t.subj===k).map(t=>t.type),...Object.values(data.changes).filter(c=>c.k==="add"&&subjOf(c)===k&&(c.g==="all"||c.g===grp())).map(c=>text(c.type,"Other")),...(files().EXAMS.some(e=>e.subj===k)?["Exam"]:[])])];
 const mySubjects=()=>Object.keys(SUBJ).filter(k=>parts(k).length);
 function flip(k){ // take one part of a subject out, or put it back
   const[subj,type]=k.split("|");let h=new Set(V.hide);
@@ -339,7 +343,7 @@ function flip(k){ // take one part of a subject out, or put it back
   pref("hide",[...h]);
 }
 function openMine(){
-  const el=k=>optional({exam:1,subj:k})?` <span class="tag">Optional</span>`:"",own=Object.entries(data.changes).filter(([id,c])=>c.k==="add"&&(c.weekly||V.hide.includes(id))&&(c.g==="all"||c.g===grp())),top=$("dlg").open?$("dlg").scrollTop:0,f=document.activeElement?.id;dlg=null;
+  const el=k=>optional({exam:1,subj:k})?` <span class="tag">Optional</span>`:"",own=Object.entries(data.changes).filter(([id,c])=>c.k==="add"&&!subjOf(c)&&!data.changes[c.like]&&(c.weekly||V.hide.includes(id))&&(c.g==="all"||c.g===grp())),top=$("dlg").open?$("dlg").scrollTop:0,f=document.activeElement?.id;dlg=null;
   const chip=(k,l,on)=>`<button class="btn small" id="p-${esc(k)}" data-act="part" data-id="${esc(k)}" aria-pressed="${on}">${on?"✓ ":""}${esc(l)}</button>`;
   $("dlg").innerHTML=`<h2 id="dlgt">My classes</h2><p>Tap what you do <b>not</b> need, for example if you already passed it. Tap again to put it back. Only your own schedule changes.</p>
 <ul class="plain mine">${mySubjects().map(k=>{const l=parts(k),on=l.filter(t=>!isHidden(k,t));return `<li><div class="head"><b class="${on.length?"":"off"}">${esc(SUBJ[k][0])}</b>${el(k)}<button class="btn small" id="p-${k}" data-act="part" data-id="${k}">${on.length?"Remove all":"Put back"}</button></div><div class="swap">${l.map(t=>chip(k+"|"+t,PART[t]||t,on.includes(t))).join("")}</div></li>`}).join("")}${own.map(([id,c])=>`<li><div class="head"><b class="${V.hide.includes(id)?"off":""}">${esc(c.title)}</b><button class="btn small" id="p-${esc(id)}" data-act="part" data-id="${esc(id)}">${V.hide.includes(id)?"Put back":"Remove"}</button></div></li>`).join("")}</ul>
@@ -567,7 +571,7 @@ function msgBox(gs){
   return `<div class="box" id="msgbox"><h2>Message for ${gs.length>1?"the whole class":esc(gs[0])}</h2><div class="row"><label for="msgd">Day</label><input type="date" id="msgd" class="fit" value="${d}" min="${FIRST}" max="${LAST}"></div><textarea id="msgt" aria-label="Message text">${esc(txt)}</textarea><div class="row"><button class="btn main" data-act="copy">Copy message</button><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Open in WhatsApp</a></div></div>`;
 }
 const allClasses=()=>{const m=new Map();if(semester()===1)for(const g of groups())for(const x of tt(g))m.set(x.sid,{...x,bid:x.sid});
-  for(const[id,doc]of Object.entries(data.changes)){const c=doc.k==="add"&&verAt(doc,today());if(c&&c.weekly&&c.type!=="Appointment"&&semester(c.date)===semester())m.set(id,{...c,bid:id,wd:wd(c.date),g:[c.g]})}
+  for(const[id,doc]of Object.entries(data.changes)){const c=doc.k==="add"&&verAt(doc,today());if(c&&c.weekly&&c.type!=="Appointment"&&semester(c.date)===semester())m.set(id,{...c,add:1,subj:subjOf(c),bid:id,wd:wd(c.date),g:[c.g]})}
   return[...m.values()].sort((a,b)=>a.wd-b.wd||a.s.localeCompare(b.s))};
 const leaderTabs={
   home(open){
@@ -630,8 +634,8 @@ const sel=(id,l,o,v)=>F(id,l,`<select id="f-${id}" name="${id}">${o.map(([k,n])=
 const PL=[["","Not given"],["online","Online"],...Object.entries(PLACES).map(([k,p])=>[k,p.n])],GR=()=>[["all","Everyone"],...groups().map(g=>[g,g])];
 const affects=x=>`<p>This changes it for ${esc(forWhom(x))}.</p>`;
 const forms={
- add:a=>({t:"Add a class or appointment",b:inp("title","Name","","required maxlength=80")+`<div class="grid2">${sel("type","What",TYPES.map(x=>[x,x]),"Lecture")+sel("g","For",GR(),a.g||(V.view==="week"?grp():"all"))+inp("date","Date",a.date||today(),`type=date required min=${FIRST} max=${LAST}`)+sel("weekly","How often",[["","Only that day"],["1","Every week"],["2","Every 2 weeks"]],"")+inp("s","Starts",a.s||"10:00","type=time required")+inp("e","Ends",a.s?hm(Math.min(mins(a.s)+120,1439)):"12:00","type=time required")+sel("place","Place",PL,"ior")+inp("room","Room","","maxlength=80")}</div>`+inp("until","If it repeats, last date (empty: until the semester ends)","",`type=date min=${FIRST} max=${LAST}`)+inp("note","Note","","maxlength=300"),
-   go:v=>v.e<=v.s?"The end must be after the start.":v.weekly==="2"&&!parity(v.date)?"Choose a first date in a week with classes.":void change([["x"+newId(),{...v,weekly:!!v.weekly,wk:v.weekly==="2"?parity(v.date):"",k:"add"}]],`Added on ${short(v.date)}.`)}),
+ add:a=>({t:"Add a class or appointment",b:sel("course","Course",[["","New, I type the name"],...courses()],"")+inp("title","Name","","required maxlength=80")+`<div class="grid2">${sel("type","What",TYPES.map(x=>[x,x]),"Lecture")+sel("g","For",GR(),a.g||(V.view==="week"?grp():"all"))+inp("date","Date",a.date||today(),`type=date required min=${FIRST} max=${LAST}`)+sel("weekly","How often",[["","Only that day"],["1","Every week"],["2","Every 2 weeks"]],"")+inp("s","Starts",a.s||"10:00","type=time required")+inp("e","Ends",a.s?hm(Math.min(mins(a.s)+120,1439)):"12:00","type=time required")+sel("place","Place",PL,"ior")+inp("room","Room","","maxlength=80")}</div>`+inp("until","If it repeats, last date (empty: until the semester ends)","",`type=date min=${FIRST} max=${LAST}`)+inp("note","Note","","maxlength=300"),
+   go:({course,...v})=>{const c=courses().find(([k,t])=>course?k===course:v.type!=="Appointment"&&low(t)===low(v.title));if(c){v.title=c[1];v[Object.hasOwn(SUBJ,c[0])?"subj":"like"]=c[0]}return v.e<=v.s?"The end must be after the start.":v.weekly==="2"&&!parity(v.date)?"Choose a first date in a week with classes.":void change([["x"+newId(),{...v,weekly:!!v.weekly,wk:v.weekly==="2"?parity(v.date):"",k:"add"}]],c?`${v.title} added on ${short(v.date)}.`:`Added on ${short(v.date)}.`)}}),
  edit:a=>{const x=classes(a.date).find(c=>c.sid===a.id);return x&&{t:`Change ${x.title}, only on ${short(a.date)}`,b:affects(x)+inp("title","Name",x.title,"required maxlength=80")+`<div class="grid2">${inp("date","Date",x.date,`type=date required min=${FIRST} max=${LAST}`)+sel("place","Place",PL,x.online?"online":x.place)+inp("s","Starts",x.s,"type=time required")+inp("e","Ends",x.e,"type=time required")}</div>`+inp("room","Room",x.room,"maxlength=80")+inp("note","Note for the class",x.note,"maxlength=300"),go:({date,...v})=>v.e<=v.s?"The end must be after the start.":date!==x.date&&marked(x)?"Attendance is already taken for this class, so it cannot be moved.":void change([[x.ck,dayDoc(x,date,v)]],"Changed.")}},
  base:a=>{const own=data.changes[a.id]?.k==="add"&&verAt(data.changes[a.id],a.date);
    if(own&&!own.weekly)return{t:`Change ${text(own.title)}`,b:inp("title","Name",own.title,"required maxlength=80")+`<div class="grid2">${sel("type","What",TYPES.map(x=>[x,x]),own.type)+sel("g","For",GR(),own.g)+inp("date","Date",own.date,`type=date required min=${FIRST} max=${LAST}`)+sel("place","Place",PL,own.place)+inp("s","Starts",own.s,"type=time required")+inp("e","Ends",own.e,"type=time required")}</div>`+inp("room","Room",own.room,"maxlength=80")+inp("note","Note",own.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":void change([[a.id,{...clean(own),...v}]],"Changed.")};
@@ -669,11 +673,19 @@ const forms={
    if(a.sid&&want.length)setTimeout(()=>openAtt(a.sid,a.date,a.gs,a.keep))}}}
 };
 let dlg=null;
+function pickCourse(fill){ // an existing course brings its name, kind and place
+  const f=$("dlg").querySelector("form").elements,k=f.course.value,c=courses().find(c=>c[0]===k);
+  f.title.closest("p,div,label").hidden=!!c;if(!fill)return;if(fill===1)f.title.value=c?c[1]:"";if(!c)return;
+  const own=data.changes[k],g=f.g.value,l=files().TT.filter(t=>t.subj===k&&(fill===1||t.type===f.type.value)),t=own||l.find(t=>g==="all"||t.g.includes(g))||l[0];
+  if(t){const now=own?verAt(own,f.date.value||today())||own:tt(t.g[0],0,f.date.value||today()).find(x=>x.sid===t.sid)||t;if(fill===1)f.type.value=text(now.type,"Lecture");f.place.value=own?now.place:spotOf(now);f.room.value=now.room||""}
+  if(fill===1)f.e.value=hourAfter(f.s.value||"10:00");
+}
 function openForm(kind,args={},vals){
   const f=forms[kind]?.(args);if(!f)return;dlg={kind,args};
   $("dlg").innerHTML=`<h2 id="dlgt">${esc(f.t)}</h2><form method="dialog">${f.b}<p class="warn" id="ferr" hidden></p><div class="row"><button class="btn main">${f.ok||"Save"}</button><button type="button" class="btn" data-act="close">Cancel</button></div></form>`;
   const form=$("dlg").querySelector("form");
   if(vals)for(const[k,v]of Object.entries(vals)){const e=form.elements[k];if(e)e.type==="checkbox"?e.checked=!!v:e.value=v}
+  if(form.elements.course){pickCourse();const f=form.elements;let s=f.s.value;f.s.addEventListener("change",()=>{if(okT(s)&&okT(f.s.value)&&f.e.value>s)f.e.value=hm(Math.min(mins(f.s.value)+mins(f.e.value)-mins(s),1439));s=f.s.value})}
   form.onsubmit=e=>{e.preventDefault();const r=f.go(Object.fromEntries(new FormData(form)));if(typeof r==="string"){$("ferr").textContent=r;$("ferr").hidden=false;return}close()};
   if(!$("dlg").open)$("dlg").showModal();
 }
@@ -684,7 +696,7 @@ function openItem(kind,id,date){
   if(!x)return;const p=PLACES[x.place],b=esc(x.bid||""),at=`data-id="${b}" data-date="${x.od}"`,ch=data.changes[x.ck];
   $("dlg").innerHTML=`<h2 id="dlgt" class="${x.off?"off":""}">${esc(x.title)}</h2><p>${esc(x.mine?x.type:KIND[x.type]||x.type)}${x.off?"<br><b>Cancelled</b>":""}<br><b>${long(x.date)}, ${esc(time(x))}</b></p>${needTag(x)||optTag(x)?`<p class="row">${optTag(x)}${needTag(x)}</p>`:""}
 <p><b>${x.online?"Online, from home":esc(x.room||"Room not known yet")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(how(x.fmt))}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.wk==="odd"||x.wk==="even"?"<p>Every 2 weeks.</p>":x.wk&&plain(x)?`<p>${plain(x)}</p>`:""}${x.od&&x.od!==x.date?`<p>Moved here from ${short(x.od)}.</p>`:""}
-<div class="row">${p?`<button class="btn" data-place="${x.place}">Show on map</button><a class="btn" href="${gmap(x.place)}" target="_blank" rel="noopener">Take me there</a>`:""}${x.mine?"":`<button class="btn" data-act="hide" data-id="${esc(x.subj?`${x.subj}|${x.exam?"Exam":x.ot||x.type}`:x.exam?x.id:x.bid)}" data-name="${esc(x.subj?`${SUBJ[x.subj][0]} ${(x.exam?"exams":PART[x.type]||"classes").toLowerCase()}`:x.title)}">I don't need ${x.subj?`these ${x.exam?"exams":(PART[x.type]||"classes").toLowerCase()}`:"this"}</button>`}</div>
+<div class="row">${p?`<button class="btn" data-place="${x.place}">Show on map</button><a class="btn" href="${gmap(x.place)}" target="_blank" rel="noopener">Take me there</a>`:""}${x.mine?"":`<button class="btn" data-act="hide" data-id="${esc(x.subj?`${x.subj}|${x.exam?"Exam":x.ot||x.type}`:x.exam?x.id:x.like||x.bid)}" data-name="${esc(x.subj?`${SUBJ[x.subj][0]} ${(x.exam?"exams":PART[x.type]||"classes").toLowerCase()}`:x.title)}">I don't need ${x.subj?`these ${x.exam?"exams":(PART[x.type]||"classes").toLowerCase()}`:"this"}</button>`}</div>
 ${x.mine?`<div class="row tools"><button class="btn" data-form="mine" data-id="${esc(x.bid.slice(3))}">Change it</button><button class="btn" data-act="delmine" data-id="${esc(x.bid.slice(3))}">Delete it</button></div>`:""}${edit&&!x.mine?`<div class="row tools"><b style="width:100%">Group leader${x.exam?"":`. Changes are for ${esc(forWhom(x))}`}</b>${needs(x)?`<div class="aq" role="group" aria-label="Is attendance taken?"><span>Is attendance taken in this class?</span>${[["yes","Yes"],["no","No"],["unknown","Not known"]].map(([v,l])=>`<button class="btn small" data-act="attq" data-id="${b}" data-v="${v}" data-sid="${esc(id)}" data-date="${date}" aria-pressed="${needs(x)===v}">${l}</button>`).join("")}</div><div class="aq" role="group" aria-label="Is it optional?"><span>Is this class optional?</span>${[[1,"Yes"],[0,"No"]].map(([v,l])=>`<button class="btn small" data-act="optq" data-id="${b}" data-v="${v}" data-sid="${esc(id)}" data-date="${date}" aria-pressed="${optional(x)===!!v}">${l}</button>`).join("")}</div>`:""}${!x.exam&&!x.off&&x.type!=="Appointment"&&date<=today()?`<button class="btn main" data-act="att" data-id="${esc(id)}" data-date="${date}" data-g="${esc(ofGroups(x).join("|"))}">Mark who is absent</button>`:""}${!x.exam&&!x.off&&!x.online?`<button class="btn" data-act="online" data-id="${esc(id)}" data-date="${date}">Online this day</button>`:""}${x.exam?`<button class="btn" data-form="exam" data-id="${esc(x.id)}">Change details</button><button class="btn" data-act="goneExam" data-id="${esc(x.id)}">Remove this exam</button>`:`${x.off||(x.add&&!x.weekly)?"":`<button class="btn" data-form="edit" data-id="${esc(id)}" data-date="${date}">Change or move this day</button>`}${x.off?"":`<button class="btn" data-form="cnote" data-id="${esc(id)}" data-date="${date}">${x.note?"Change the note":"Add a note"}</button>`}${ch?`<button class="btn" data-act="restore" data-id="${esc(x.ck)}">Undo the change</button>`:""}${x.off?"":`<button class="btn" data-act="cancel" data-id="${esc(x.ck)}">Cancel this day</button>`}<button class="btn" data-form="base" ${at}>${x.add&&!x.weekly?"Change it":"Change every week"}</button><button class="btn" data-form="often" ${at}>How often</button>${x.base?`<button class="btn" data-act="restore" data-id="${b}">Undo the last weekly change</button>`:""}${x.add&&!x.weekly?`<button class="btn" data-act="drop" data-id="${b}">Delete it</button>`:`<button class="btn" data-act="goneBase" ${at}>Remove from this week on</button>`}`}</div>`:""}
 <button class="btn" data-act="close">Close</button>`;
   if(!$("dlg").open)$("dlg").showModal();
@@ -765,6 +777,7 @@ document.addEventListener("change",e=>{const x=e.target;
   if(x.dataset.task){const o=data.tasks[x.dataset.task]||{};save("tasks",x.dataset.task,{...o,done:x.checked})}
   if(x.dataset.opt)save("settings","opt",{...data.settings.opt,[x.dataset.opt]:x.checked}).then(ok=>ok&&toast("Saved."));
   if(x.dataset.need)save("settings","att",{...data.settings.att,[x.dataset.need]:x.value}).then(ok=>ok&&toast("Saved."));
+  if(x.id==="f-course")pickCourse(1);if(x.id==="f-type"&&x.form.elements.course)pickCourse(2);
   if(x.id==="wg"){V.wg=x.value;render()}
   if(x.id==="hour")pref("hour",x.value);
   if(x.id==="msgd"&&x.value){V.msg=clamp(x.value);render()}
