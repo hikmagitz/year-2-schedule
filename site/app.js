@@ -506,6 +506,7 @@ async function saveIcs(){
 }
 
 /* ---------- wiring ---------- */
+const themeName=()=>{const n=document.documentElement.dataset.theme==="dark"?"Light mode":"Dark mode",b=$("theme");b.setAttribute("aria-label",n);b.title=n;b.querySelector("span").textContent=n};themeName();
 const views={day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,leader:vLeader};
 function chrome(){
   const pick=!groups().includes(V.grp)||V.pick;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").textContent=V.grp?`Group ${V.grp} (change)`:"";$("grp").hidden=pick;$("nav").hidden=pick;$("nav").classList.toggle("six",edit);$("editTab").hidden=!edit;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
@@ -533,6 +534,7 @@ document.addEventListener("click",e=>{
     hide(){pref("hide",[...new Set([...V.hide,id])]);close();render()},show(){pref("hide",V.hide.filter(x=>x!==id));render()},look(){pref("list",id?1:0);render()},
     goneBase(){close();save("changes",id,{k:"gone"})},goneExam(){close();save("exams",id,files().EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){save("settings","off",{...data.settings.off,[id]:""})},
     flip(){save("settings","main",{...data.settings.main,flip:!data.settings.main?.flip});toast("Odd and even weeks swapped for everyone.")},
+    theme(){const k=document.documentElement.dataset.theme==="dark";if(k)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme="dark";mem.set("theme",k?"light":"dark");document.querySelector("[name=theme-color]").content=k?"#fbf8f5":"#0d151d";themeName()},
     google:()=>toGoogle(),ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,files().TASKS.some(x=>x.id===id)?{gone:true}:null)},
     cancel(){close();save("changes",id,{k:"cancel",note:""});toast("Cancelled for that day. Open it again to undo.")},restore(){close();save("changes",id,null)},drop(){close();save("changes",id,null)},
     async copy(){try{await navigator.clipboard.writeText($("msgt").value);toast("Message copied.")}catch{$("msgt").select();toast("Press Ctrl+C or hold to copy.")}},
@@ -548,7 +550,6 @@ document.addEventListener("change",e=>{const x=e.target;
   if(x.id==="msgd"&&x.value){V.msg=clamp(x.value);render()}
 });
 document.addEventListener("input",e=>{if(e.target.id==="msgt")$("wa").href="https://wa.me/?text="+encodeURIComponent(e.target.value)});
-matchMedia("(prefers-color-scheme:dark)").addEventListener("change",()=>{mini?.draw();big?.draw()});
 new MutationObserver(()=>{mini?.draw();big?.draw()}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
 let day0=today();setInterval(()=>{if(today()!==day0){day0=today();if(!$("dlg").open)render()}},60000);
 
