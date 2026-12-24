@@ -114,11 +114,9 @@ function exams(all){
   const own=Object.entries(data.exams).filter(([,o])=>o.k==="add"&&isD(o.date)).map(([id])=>({id,own:1,date:"",title:"Exam",fmt:"",warn:"",info:"",subj:"",place:""}));
   return [...EXAMS,...own].filter(x=>data.exams[x.id]?.k!=="gone").map(x=>{const o=data.exams[x.id];return o?{...x,title:text(o.title,x.title),fmt:text(o.fmt,x.fmt),date:isD(o.date)?o.date:x.date,s:okT(o.s),e:okT(o.e),place:place(o.place)||x.place,room:text(o.room),warn:o.sure?"":x.warn,note:text(o.note),ed:1}:x}).filter(x=>all||!V.hide.includes(x.subj)).sort((a,b)=>(a.date+(a.s||"99")).localeCompare(b.date+(b.s||"99")));
 }
-const src=()=>["uni","class"].includes(data.settings.main?.src)?data.settings.main.src:TT_DEFAULT;
 const WKS=["","odd","even","some"];
 function tt(g,gone){ // the normal week of one group, with the leader's every-week changes
-  const own=src()==="class"&&TTS.class.some(t=>t.g.includes(g))?TTS.class:TTS.uni;
-  return own.filter(t=>t.g.includes(g)&&(data.changes[t.sid]?.k==="gone")===!!gone).map(t=>{const s=SUBJ[t.subj],x={...t,title:s[0],color:s[1],prof:s[2]},c=data.changes[t.sid];
+  return TT.filter(t=>t.g.includes(g)&&(data.changes[t.sid]?.k==="gone")===!!gone).map(t=>{const s=SUBJ[t.subj],x={...t,title:s[0],color:s[1],prof:s[2]},c=data.changes[t.sid];
     return c?.k==="base"?{...x,wd:+c.wd||x.wd,s:okT(c.s)||x.s,e:okT(c.e)||x.e,title:text(c.title,x.title),type:text(c.type,x.type),place:place(c.place),room:text(c.room),note:text(c.note),wk:WKS.includes(c.wk)?c.wk:x.wk,base:1}:x});
 }
 const dayChange=(x,c)=>{if(!c)return x;x.note=text(c.note,x.note);if(c.k==="cancel")x.off=1;else{x.s=okT(c.s)||x.s;x.e=okT(c.e)||x.e;x.place=place(c.place);x.room=text(c.room);x.title=text(c.title,x.title);x.ed=1}return x};
@@ -264,7 +262,7 @@ function vWeek(){
 <div class="swap" role="group" aria-label="How to show the week"><button class="btn" data-act="look" data-id="" aria-pressed="${!V.list}">Table</button><button class="btn" data-act="look" data-id="1" aria-pressed="${!!V.list}">List</button></div>
 ${V.list?`<div class="week" style="--n:${days.length}">${days.map(d=>{const l=items(d),st=status(d);return `<div class="day"><h2>${WD[wd(d)]}<small>${d===t?"Today":+d.slice(8)+" "+MO[+d.slice(5,7)-1]}</small></h2>${l.length?dayList(l):`<p class="free">${st.k==="class"&&st.sem===2?"Not known yet. The new timetable is not out.":st.k==="off"?`No school. ${esc(st.n)}.`:st.k==="exam"?"Exam session, no classes.":"No school."}</p>`}</div>`}).join("")}</div>`:`<p class="slide"><b>Slide the table sideways</b> to see every hour. Tap a class to see more.</p>`+table(days)}
 ${edit?`<div class="row"><button class="btn main" data-form="add" data-date="${m}">Add a class</button></div>${tt(grp(),1).map(x=>`<p>Removed every week: ${esc(x.title)}, ${WD[x.wd]} ${x.s} <button class="btn" data-act="restore" data-id="${esc(x.sid)}">Put it back</button></p>`).join("")}`:""}${hidden()}
-<details id="dt-week"><summary>Something looks wrong?</summary><p>Ask your group leader first. Then check the <a href="${SRC.tt}" target="_blank" rel="noopener">official timetable</a>.</p>${n?`<p>This is school week ${n}, an ${parity(m)} week. The timetable does not say which week is number 1. We count from Monday 5 October.${edit?` <button class="btn" data-act="flip">Swap odd and even</button>`:""}</p>`:""}${src()==="class"&&["E21","E23"].includes(grp())?`<p>These are the times from the class file of E21 and E23. The university timetable is different.</p>`:`<p>Physical Education is every second week, but the timetable does not say which one. Deontology is not every week either.</p>`}${edit?`<button class="btn" data-act="src">${src()==="class"?"Use the university times for E21 and E23":"Use the class file times for E21 and E23"}</button>`:""}</details>`;
+<details id="dt-week"><summary>Something looks wrong?</summary><p>Tell your group leader. Only the group leader can change the timetable.</p><p>Deontology is not every week. Ask your group leader before you go.</p>${edit&&n?`<p>This is school week ${n}, an ${parity(m)} week, counting from Monday 5 October. This only matters for classes that you set to odd or even weeks. <button class="btn" data-act="flip">Swap odd and even</button></p>`:""}</details>`;
 }
 const hidden=()=>V.hide.length?`<div class="row">${V.hide.map(s=>`<button class="btn" data-act="show" data-id="${esc(s)}">Show ${esc(SUBJ[s]?.[0])} again</button>`).join("")}</div>`:"";
 const how=s=>s.replace(/^MCQ/,"Multiple choice questions").replace(/MCQ/g,"multiple choice questions");
@@ -275,10 +273,11 @@ function vExams(){
 <details id="dt-ex"><summary>Something looks wrong?</summary><p>Ask your group leader first. Then check the <a href="${SRC.ex}" target="_blank" rel="noopener">official exam timetable</a>. The practical tests are only in the class file.</p></details>`;
 }
 let big;
+const used=()=>Object.keys(PLACES).filter(k=>[...GROUPS.flatMap(g=>tt(g)),...exams(1),...Object.values(data.changes)].some(x=>x.place===k));
 function vMap(){
   if(!big)big=mapView($("bigmap"));
-  if(vMap.g!==grp()){vMap.g=grp();big.set(Object.keys(PLACES),Object.keys(PLACES))}else big.draw();
-  $("places").innerHTML=Object.entries(PLACES).map(([k,p])=>{const s=[...new Set(tt(grp()).filter(t=>t.place===k&&!V.hide.includes(t.subj)).map(t=>t.title))];
+  const u=used();if(vMap.u!==u.join()){vMap.u=u.join();big.set(u,u)}else big.draw();
+  $("places").innerHTML=u.map(k=>{const p=PLACES[k],s=[...new Set(tt(grp()).filter(t=>t.place===k&&!V.hide.includes(t.subj)).map(t=>t.title))];
     return `<li><h2>${esc(p.n)}</h2><p>${esc(p.a)}</p>${s.length?`<p><b>You have here:</b> ${esc(s.join(", "))}</p>`:""}<div class="row">${go(k,1)}<button class="btn" data-place="${k}">Show on map</button></div></li>`}).join("");
 }
 function message(d,g){
@@ -367,7 +366,7 @@ function openItem(kind,id,date){
   const x=items(date).find(i=>kind==="exam"?i.exam&&i.id===id:!i.exam&&i.sid===id)||(kind==="exam"&&exams(1).filter(e=>e.id===id).map(e=>({...e,exam:1,title:e.title+" exam",type:"Exam",prof:SUBJ[e.subj]?.[2]||""}))[0]);
   if(!x)return;const p=PLACES[x.place],ch=data.changes[id+"."+date];
   $("dlg").innerHTML=`<h2 id="dlgt" class="${x.off?"off":""}">${esc(x.title)}</h2><p>${esc(KIND[x.type]||x.type)}${x.off?"<br><b>Cancelled</b>":""}<br><b>${long(x.date)}, ${esc(time(x))}</b></p>
-<p><b>${esc(x.room||"Room not known yet")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"||x.subj==="pe"?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(how(x.fmt))}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.wk&&plain(x)?`<p>${plain(x)}</p>`:""}
+<p><b>${esc(x.room||"Room not known yet")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(how(x.fmt))}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.wk&&plain(x)?`<p>${plain(x)}</p>`:""}
 <div class="row">${p?`<button class="btn" data-place="${x.place}">Show on map</button><a class="btn" href="${gmap(x.place)}" target="_blank" rel="noopener">Take me there</a>`:""}${x.el||["slp","hp"].includes(x.subj)?`<button class="btn" data-act="hide" data-id="${x.subj}">I don't have this subject</button>`:""}</div>
 ${edit?`<div class="row note"><b style="width:100%">Group leader</b>${x.exam?`<button class="btn" data-form="exam" data-id="${esc(x.id)}">Change details</button><button class="btn" data-act="goneExam" data-id="${esc(x.id)}">Remove this exam</button>`:`${x.off||(x.add&&!x.weekly)?"":`<button class="btn" data-form="edit" data-id="${esc(id)}" data-date="${date}">Change this day</button>`}${ch?`<button class="btn" data-act="restore" data-id="${esc(id+"."+date)}">Undo the change</button>`:""}${x.off?"":`<button class="btn" data-act="cancel" data-id="${esc(id+"."+date)}">Cancel this day</button>`}<button class="btn" data-form="base" data-id="${esc(id)}">${x.add&&!x.weekly?"Change this class":"Change every week"}</button>${x.base?`<button class="btn" data-act="restore" data-id="${esc(id)}">Undo the weekly change</button>`:""}${x.add?`<button class="btn" data-act="drop" data-id="${esc(id)}">Delete this class</button>`:`<button class="btn" data-act="goneBase" data-id="${esc(id)}">Remove every week</button>`}`}</div>`:""}
 <button class="btn" data-act="close">Close</button>`;
@@ -427,7 +426,7 @@ document.addEventListener("click",e=>{
   ({regrp(){V.pick=1;render()},jump(){$(id)?.scrollIntoView({behavior:"smooth"})},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
     wk(){const m=V.week||thisWeek(),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.week=n;render()},wk0(){V.week=null;render()},
     hide(){pref("hide",[...new Set([...V.hide,id])]);close();render()},show(){pref("hide",V.hide.filter(x=>x!==id));render()},look(){pref("list",id?1:0);render()},
-    src(){save("settings","main",{...data.settings.main,src:src()==="class"?"uni":"class"})},goneBase(){close();save("changes",id,{k:"gone"})},goneExam(){close();save("exams",id,EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){save("settings","off",{...data.settings.off,[id]:""})},
+    goneBase(){close();save("changes",id,{k:"gone"})},goneExam(){close();save("exams",id,EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){save("settings","off",{...data.settings.off,[id]:""})},
     flip(){save("settings","main",{...data.settings.main,flip:!data.settings.main?.flip});toast("Odd and even weeks swapped for everyone.")},
     ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,TASKS.some(x=>x.id===id)?{gone:true}:null)},
     cancel(){close();save("changes",id,{k:"cancel",note:""});toast("Cancelled for that day. Open it again to undo.")},restore(){close();save("changes",id,null)},drop(){close();save("changes",id,null)},

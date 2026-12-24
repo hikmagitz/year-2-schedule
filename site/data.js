@@ -1,6 +1,5 @@
 // Everything read from the documents lives here. Dates are YYYY-MM-DD, times HH:MM, Bucharest time.
-const SRC={tt:"https://www.utm.ro/wp-content/uploads/2026/11/MG.EN-An-2-Sem-1-2026_2027-Rev-1-1.pdf",
- ex:"https://www.utm.ro/wp-content/uploads/2026/12/sesiunea-I-2026-2027_MLE.pdf",
+const SRC={ex:"https://www.utm.ro/wp-content/uploads/2026/12/sesiunea-I-2026-2027_MLE.pdf",
  page:"https://www.utm.ro/en/faculty-of-medicine/secretarial-information/",
  fees:"https://www.utm.ro/wp-content/uploads/2026/07/Regulamentul-privind-nomenclatorul-de-taxe-pentru-anul-universitar-2026-2027.pdf",
  ects:"https://www.utm.ro/wp-content/uploads/2023/10/Regulation-ECTS_en.pdf"};
@@ -11,9 +10,8 @@ const PLACES={
  tn:{sh:"Timpuri Noi",n:"Timpuri Noi, M Building",l:"M Building",a:"Calea Văcărești 189, Sector 4",ll:[44.4138,26.1150],side:"b",q:"Universitatea Titu Maiorescu, Calea Văcărești 189, București",i:"Halls M111 (floor 1) and M207 (floor 2). Media hall is on floor 3."},
  dorm:{sh:"Dormitory",n:"UTM Dormitory",a:"Bulevardul Gheorghe Șincai 16, Sector 4",ll:[44.41568,26.11085],side:"t",q:"Cămin Universitatea Titu Maiorescu, Bulevardul Gheorghe Șincai 16, București",i:"Physical education. The university lists dormitories C3 and C5 here, both with a gym."}};
 
-// Subject colours follow the class timetable of E21 and E23.
+// Subject colours follow the class timetable.
 const SUBJ={
- pe:["Physical Education","#ffe699","Prof. Urichianu A."],
  sbs:["Social and Behavioural Sciences","#d9f2d0","Dr Andrei Bondar"],
  phy:["Physiology","#f2ceef","Pr. Ioana Munteanu"],
  bac:["Bacteriology","#caedfb","Pr. Magdalena Mitache"],
@@ -25,35 +23,21 @@ const SUBJ={
  ro:["Romanian Language","#d9d9d9","Pr. Iulia Buza"],
  slp:["Sleep Physiology","#e59edd","Pr. Ioana Munteanu"]};
 
-// The university timetable, all groups. weekday(1=Mon), start, end, subject, type, place, room, groups, weeks(odd/even/some)
-const ALL="E21 E22 E23 E24",P="Practical",L="Lecture",S="Seminar";
-const TT_UNI=[
-[1,"10:00","12:00","pe",P,"dorm","","E21 E22","odd?"],[1,"10:00","12:00","pe",P,"dorm","","E23 E24","even?"],
-[1,"13:00","15:00","sbs",L,"gom","G2 hall",ALL],[1,"15:00","17:00","sbs",S,"gom","G2 hall","E22 E23"],[1,"17:00","19:00","sbs",S,"gom","G2 hall","E21 E24"],
-[2,"14:00","16:00","phy",L,"gom","G2 amphitheatre",ALL],[2,"16:00","18:00","bac",L,"gom","G2 amphitheatre",ALL],[2,"18:00","20:00","bac",P,"ior","IOR2, lab L501","E21"],
+// The class timetable, from the file "Schedule y2s1". Deontology is not in that file, it comes from the faculty timetable.
+// weekday(1=Mon), start, end, subject, type, place, room, groups, weeks(odd/even/some), elective
+const ALL="E21 E22 E23 E24",A="E21 E23",B="E22 E24",P="Practical",L="Lecture",S="Seminar";
+const TT=[
+[1,"13:00","15:00","sbs",L,"gom","",ALL],[1,"15:00","17:00","sbs",P,"gom","",ALL],[1,"17:00","19:00","phy",L,"gom","",ALL],
+[2,"16:00","18:00","bac",L,"ior","",ALL],[2,"18:00","20:00","phy",P,"gom","",ALL],
 [3,"08:00","10:00","hp",L,"ior","IOR2, hall A203",ALL,"","EL"],[3,"10:00","12:00","ana",L,"ior","IOR2, hall A402",ALL],
-[3,"14:00","16:00","ana",P,"ior","IOR1, lab D06","E21"],[3,"16:00","18:00","phy",P,"ior","IOR2, lab L301","E21"],[3,"18:00","20:00","his",P,"ior","IOR2, lab D01","E21 E23"],
-[3,"12:00","14:00","ana",P,"ior","IOR1, lab D06","E22"],[3,"16:00","18:00","his",P,"ior","IOR2, lab D01","E22"],[3,"18:00","20:00","phy",P,"ior","IOR2, lab L301","E22"],
-[3,"14:00","16:00","phy",P,"ior","IOR2, lab L301","E23"],[3,"16:00","18:00","ana",P,"ior","IOR1, lab D06","E23"],
-[3,"12:00","14:00","phc",P,"ior","IOR2, lab L201","E24"],[3,"14:00","16:00","his",P,"ior","IOR2, lab D01","E24"],[3,"18:00","20:00","ana",P,"ior","IOR1, lab D06","E24"],
-[4,"08:00","10:00","bac",P,"ior","IOR2, lab L102","E24"],[4,"10:00","12:00","ro",S,"tn","Hall M207","E21 E22","odd"],[4,"10:00","12:00","ro",S,"tn","Hall M207","E23 E24","even"],
-[4,"15:00","17:00","his",L,"tn","Hall M111",ALL],[4,"17:00","18:00","phc",L,"tn","Hall M111",ALL],[4,"18:00","20:00","phc",S,"tn","Hall M111","E21"],
-[5,"10:00","12:00","ana",P,"ior","IOR1, lab D06","E21"],
-[5,"12:00","14:00","ana",P,"ior","IOR1, lab D06","E22"],[5,"14:00","16:00","bac",P,"ior","IOR2, lab L501","E22"],[5,"16:00","18:00","phc",P,"ior","IOR2, lab D05","E22"],
-[5,"08:00","10:00","ana",P,"ior","IOR1, lab D06","E23"],[5,"10:00","12:00","phc",P,"ior","IOR2, lab D04","E23"],[5,"16:00","18:00","bac",P,"ior","IOR2, lab L501","E23"],
-[5,"08:00","10:00","phc",P,"ior","IOR2, lab D04","E24"],[5,"12:00","14:00","phy",P,"ior","IOR2, lab L202","E24"],[5,"14:00","16:00","ana",P,"ior","IOR1, lab D06","E24"],
+[3,"14:00","16:00","ana",P,"ior","IOR1, lab D06",A],[3,"16:00","17:30","his",P,"ior","IOR2, lab D01",A],
+[3,"12:00","14:00","ana",P,"ior","IOR1, lab D06",B],[3,"14:30","16:00","his",P,"ior","IOR2, lab D01",B],
+[3,"17:30","20:00","his",L,"ior","",ALL],
+[4,"14:30","16:00","slp",L,"ior","",ALL,"","EL"],[4,"16:00","17:00","phc",L,"ior","",ALL],[4,"17:00","19:00","phc",P,"ior","",ALL],
+[5,"08:00","10:00","bac",P,"ior","IOR2, lab L501",A],[5,"10:00","12:00","ana",P,"ior","IOR1, lab D06",A],
+[5,"08:00","10:00","ana",P,"ior","IOR1, lab D06",B],[5,"10:00","12:00","bac",P,"ior","IOR2, lab L501",B],
 [5,"18:00","20:00","deo",L,"ior","IOR2 building",ALL,"some","EL"]
-];
-// The class timetable of E21 and E23 (their own file, November 2026). The leader can switch between the two.
-const E13="E21 E23",TT_CLASS=[
-[1,"09:00","11:00","ro",S,"tn","",E13],[1,"13:00","15:00","sbs",L,"gom","",E13,"some"],[1,"15:00","17:00","phy",L,"gom","",E13],[1,"17:00","19:00","slp",L,"gom","",E13,"","EL"],
-[2,"16:00","18:00","bac",L,"ior","",E13],[2,"18:00","20:00","phy",P,"ior","IOR2, lab L301",E13],
-[3,"10:00","12:00","ana",L,"ior","IOR2, hall A402",E13],[3,"14:00","16:00","ana",P,"ior","IOR1, lab D06",E13],[3,"16:00","17:30","his",P,"ior","IOR2, lab D01",E13],[3,"17:30","20:00","his",L,"","",E13],
-[4,"17:00","19:00","phc",S,"ior","",E13],
-[5,"08:00","10:00","ana",P,"ior","IOR1, lab D06",E13],[5,"10:00","12:00","bac",P,"ior","IOR2, lab L501",E13],[5,"16:00","18:00","hp",L,"ior","IOR2, hall A203",E13,"","EL"]
-];
-const row=pre=>r=>({wd:r[0],s:r[1],e:r[2],subj:r[3],type:r[4],place:r[5],room:r[6],g:r[7].split(" "),wk:r[8]||"",el:!!r[9],sid:pre+[r[0],r[1].replace(":",""),r[3],r[7].replace(/ /g,"-")].join("_")});
-const TTS={uni:TT_UNI.map(row("")),class:TT_CLASS.map(row("c_"))},TT_DEFAULT="class";
+].map(r=>({wd:r[0],s:r[1],e:r[2],subj:r[3],type:r[4],place:r[5],room:r[6],g:r[7].split(" "),wk:r[8]||"",el:!!r[9],sid:[r[0],r[1].replace(":",""),r[3],r[7].replace(/ /g,"-")].join("_")}));
 
 const EXAMS=[
 ["phypa","2027-01-12","16:00","","phy","Physiology practical","Two practical tests: ECG and spirometry","ior",""],
