@@ -23,7 +23,7 @@ const SUBJ={
  ro:["Romanian Language","#d9d9d9","Pr. Iulia Buza"],
  slp:["Sleep Physiology","#e59edd","Pr. Ioana Munteanu"]};
 
-// The class timetable, from the file "Schedule y2s1". Deontology is not in that file, it comes from the faculty timetable.
+// The class timetable, from the file "Schedule y2s1". Deontology and Physical Education have no dates yet: the leader adds them on the site.
 // weekday(1=Mon), start, end, subject, type, place, room, groups, weeks(odd/even/some), elective
 const ALL="E21 E22 E23 E24",A="E21 E23",B="E22 E24",P="Practical",L="Lecture",S="Seminar";
 const TT=[
@@ -35,8 +35,7 @@ const TT=[
 [3,"17:30","20:00","his",L,"ior","",ALL],
 [4,"14:30","16:00","slp",L,"ior","",ALL,"","EL"],[4,"16:00","17:00","phc",L,"ior","",ALL],[4,"17:00","19:00","phc",P,"ior","",ALL],
 [5,"08:00","10:00","bac",P,"ior","IOR2, lab L501",A],[5,"10:00","12:00","ana",P,"ior","IOR1, lab D06",A],
-[5,"08:00","10:00","ana",P,"ior","IOR1, lab D06",B],[5,"10:00","12:00","bac",P,"ior","IOR2, lab L501",B],
-[5,"18:00","20:00","deo",L,"ior","IOR2 building",ALL,"some","EL"]
+[5,"08:00","10:00","ana",P,"ior","IOR1, lab D06",B],[5,"10:00","12:00","bac",P,"ior","IOR2, lab L501",B]
 ].map(r=>({wd:r[0],s:r[1],e:r[2],subj:r[3],type:r[4],place:r[5],room:r[6],g:r[7].split(" "),wk:r[8]||"",el:!!r[9],sid:[r[0],r[1].replace(":",""),r[3],r[7].replace(/ /g,"-")].join("_")}));
 
 const EXAMS=[
