@@ -38,6 +38,9 @@ const TT=[
 [5,"08:00","10:00","ana",P,"ior","IOR1, lab D06",B],[5,"10:00","12:00","bac",P,"ior","IOR2, lab L501",B]
 ].map(r=>({wd:r[0],s:r[1],e:r[2],subj:r[3],type:r[4],place:r[5],room:r[6],g:r[7].split(" "),wk:r[8]||"",el:!!r[9],sid:[r[0],r[1].replace(":",""),r[3],r[7].replace(/ /g,"-")].join("_")}));
 
+// Short names for the small phone timetable.
+const BRIEF={sbs:"Behav. Sci.",phy:"Physio",bac:"Bacterio",ana:"Anatomy",his:"Histo",phc:"PHC",hp:"Health Promo",deo:"Deonto",ro:"Romanian",slp:"Sleep"};
+
 const EXAMS=[
 ["phypa","2027-01-12","16:00","","phy","Physiology practical","Two practical tests: ECG and spirometry","ior",""],
 ["anapa","2027-01-13","","","ana","Anatomy practical","Laboratory test","ior","Anatomy lab"],

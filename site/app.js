@@ -88,7 +88,7 @@ async function fromGoogle(){
   const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.slice(1)),code=q.get("code"),v=mem.get("pkce",null);
   if(!code&&!q.get("error")&&!h.get("error"))return;
   mem.set("pkce",null);history.replaceState(null,"",location.pathname+(h.get("error")?"":location.hash));
-  try{if(!code||!v)throw 0;await authCall("token?grant_type=pkce",{auth_code:code,code_verifier:v});toast("You are signed in.")}catch{toast("Google sign-in did not work. Try again.")}
+  try{if(!code||!v)throw 0;await authCall("token?grant_type=pkce",{auth_code:code,code_verifier:v});return 1}catch{toast("Google sign-in did not work. Try again.")}
 }
 const gBtn=()=>google?`<button type="button" class="btn" data-act="google">Continue with Google</button>`:"";
 /* a signed-in person's own choices, readable only by them */
@@ -120,9 +120,9 @@ async function site(){
     async delete(){await fresh();ok(await api(`/rest/v1/schedule_docs?cls=eq.${cls().id}&col=eq.${col}&id=eq.${encodeURIComponent(id)}`,{method:"DELETE"}))}}}};
   render();const go=()=>document.hidden||saving?0:pull().catch(()=>{});
   api("/auth/v1/settings").then(r=>r.json()).then(s=>{google=!!s.external?.google;if(google&&!$("dlg").open)render()}).catch(()=>{});
-  await fromGoogle();
+  const back=await fromGoogle();
   await pull().catch(()=>toast("Class changes could not be loaded. The timetable below may be out of date."));
-  if(auth)await loadMe().then(()=>pull()).catch(()=>{});
+  if(auth)await loadMe().then(()=>pull()).catch(()=>{});if(back)welcome();
   clearInterval(timer);timer=setInterval(go,60000);document.addEventListener("visibilitychange",go);render();
 }
 
@@ -279,13 +279,24 @@ function table(days){ // same layout as the class file: days down the side, hour
     const l=all[i],st=status(d),lanes=[],pos=l.map(x=>{if(!x.s){lanes.push(1/0);return lanes.length-1}const s=mins(x.s);let k=lanes.findIndex(e=>e<=s);if(k<0)k=lanes.push(0)-1;lanes[k]=mins(end(x));return k}),h=100/(lanes.length||1);
     return `<div class="tr ${d===today()?"now":""}" style="--l:${lanes.length||.6}"><div class="dy"><b>${WD[wd(d)].slice(0,3)}</b>${+d.slice(8)} ${MO[+d.slice(5,7)-1].slice(0,3)}${(f=>f?`<em>from ${f.s}</em>`:"")(l.find(x=>x.s&&!x.off))}</div><div class="gr">${grp()}</div><div class="tk">${l.length?l.map((x,j)=>btn(x,`top:${pos[j]*h}%;height:${h}%;`+(x.s?`left:${pc(mins(x.s))}%;width:${(mins(end(x))-mins(x.s))/60/n*100}%`:"left:0;width:100%"))).join(""):`<p>${st.k==="class"&&st.sem===2?"The new timetable is not out yet":st.k==="off"?`No school: ${esc(st.n)}`:st.k==="exam"?"Exam session, no classes":"No school"}</p>`}</div></div>`}).join("")}</div></div>`;
 }
+const phone=matchMedia("(max-width:860px)");phone.addEventListener("change",()=>{if(!$("dlg").open)render()});
+function smallTable(days){ // the whole week on one phone screen: days along the top, hours down the side
+  const all=days.map(d=>items(d)),end=x=>x.e||`${String(Math.min(23,+x.s.slice(0,2)+1)).padStart(2,"0")}:${x.s.slice(3)}`,hit=(x,l)=>l.some(y=>y!==x&&y.s&&!y.off&&mins(y.s)<mins(end(x))&&mins(end(y))>mins(x.s));
+  const up=all.map(l=>l.filter(x=>x.exam&&(!x.s||hit(x,l)))),grid=all.map((l,i)=>l.filter(x=>!up[i].includes(x))),ts=grid.flat();
+  const lo=Math.min(8,...ts.map(x=>+x.s.slice(0,2))),hi=Math.max(20,...ts.map(x=>Math.ceil(mins(end(x))/60))),n=hi-lo,pc=m=>(m/60-lo)/n*100;
+  const nm=x=>BRIEF[x.subj]&&(x.exam?EXAMS.some(e=>e.id===x.id&&x.title===e.title+" exam"):x.title===SUBJ[x.subj][0])?BRIEF[x.subj]:x.title.replace(/ exam$/,""),at=x=>x.room?x.room.replace(/,? (lab|hall)(?= [A-Z]?\d)| building$/gi,""):x.place?PLACES[x.place].sh:"Place?",ty={Practical:"PA"};
+  const btn=(x,css,small)=>`<button class="blk ${x.exam?"ex":""} ${x.off?"gone":""}" style="${css}${x.color?`--c:${x.color}`:""}" data-open="${x.exam?"exam":"class"}" data-id="${esc(x.exam?x.id:x.sid)}" data-date="${x.date}" aria-label="${esc(`${x.title}, ${x.type}, ${long(x.date)}, ${time(x)}, ${where(x)}${x.off?", cancelled":""}`)}"><b>${esc(nm(x))}</b>${x.off?"<strong>Off</strong>":small?`<span>Exam ${x.s||"time?"}</span>`:((n,odd)=>`${n<120&&odd?"":`<u>${esc(ty[x.type]||x.type)}</u>`}${n>60?`<span>${esc(at(x))}</span>`:""}${odd?`<span>${x.s}</span>`:""}`)(mins(end(x))-mins(x.s),x.s.slice(3)!=="00")}</button>`;
+  return `<div class="st" style="--d:${days.length};--h:${n};--x:${Math.max(...up.map(l=>l.length))}"><div class="sr sh"><i></i>${days.map(d=>`<div class="${d===today()?"now":""}"><b>${WD[wd(d)].slice(0,3)}</b>${+d.slice(8)} ${MO[+d.slice(5,7)-1].slice(0,3)}</div>`).join("")}</div>${up.some(l=>l.length)?`<div class="sr su"><i>Exam</i>${up.map(l=>`<div>${l.map(x=>btn(x,"",1)).join("")}</div>`).join("")}</div>`:""}<div class="sr sg"><i>${Array.from({length:n},(_,i)=>`<span style="top:${i/n*100}%">${lo+i}</span>`).join("")}</i>${days.map((d,i)=>{
+    const l=grid[i],st=status(d),ends=[],pos=l.map(x=>{const s=mins(x.s);let k=ends.findIndex(e=>e<=s);if(k<0)k=ends.push(0)-1;ends[k]=mins(end(x));return k}),w=100/(ends.length||1);
+    return `<div>${l.length?l.map((x,j)=>btn(x,`top:${pc(mins(x.s))}%;height:${(mins(end(x))-mins(x.s))/60/n*100}%;left:${pos[j]*w}%;width:${w}%;`)).join(""):all[i].length?"":`<p>${st.k==="class"&&st.sem===2?"New timetable not out yet":st.k==="off"?`No school: ${esc(st.n)}`:st.k==="exam"?"Exam session, no classes":"No school"}</p>`}</div>`}).join("")}</div></div>`;
+}
 const thisWeek=()=>{const t=today();return monday(clamp(wd(t)%6?t:add(t,2)))};
 function vWeek(){
   const t=today(),m=V.week||thisWeek(),k=diff(thisWeek(),m)/7,n=weekNo(m),days=[0,1,2,3,4,5,6].map(i=>add(m,i)).filter((d,i)=>i<5||items(d).length);
-  $("v-week").innerHTML=`<div><h1>${k===0?"This week":k===1?"Next week":k===-1?"Last week":`Week of ${long(m).replace("Monday ","")}`}</h1><p class="lead">${long(m).replace("Monday ","")} to ${long(add(m,6)).replace("Sunday ","")}</p></div>
-<div class="swap"><button class="btn" data-act="wk" data-n="-7">‹ Before</button>${k?`<button class="btn" data-act="wk0">This week</button>`:""}<button class="btn" data-act="wk" data-n="7">After ›</button></div>
-<div class="swap" role="group" aria-label="How to show the week"><button class="btn" data-act="look" data-id="" aria-pressed="${!V.list}">Table</button><button class="btn" data-act="look" data-id="1" aria-pressed="${!!V.list}">List</button></div>
-${V.list?`<div class="week" style="--n:${days.length}">${days.map(d=>{const l=items(d),st=status(d);return `<div class="day"><h2>${WD[wd(d)]}<small>${d===t?"Today":+d.slice(8)+" "+MO[+d.slice(5,7)-1]}</small></h2>${l.length?dayList(l):`<p class="free">${st.k==="class"&&st.sem===2?"Not known yet. The new timetable is not out.":st.k==="off"?`No school. ${esc(st.n)}.`:st.k==="exam"?"Exam session, no classes.":"No school."}</p>`}</div>`}).join("")}</div>`:`<p class="slide"><b>Slide the table sideways</b> to see every hour. Tap a class to see more.</p>`+table(days)}
+  const nav=phone.matches?`<div class="wkbar"><button class="btn" data-act="wk" data-n="-7">‹ Before</button><button class="btn" data-act="wk0" ${k?"":"disabled"}>This week</button><button class="btn" data-act="wk" data-n="7">After ›</button></div>`:`<div class="swap"><button class="btn" data-act="wk" data-n="-7">‹ Before</button>${k?`<button class="btn" data-act="wk0">This week</button>`:""}<button class="btn" data-act="wk" data-n="7">After ›</button></div>
+<div class="swap" role="group" aria-label="How to show the week"><button class="btn" data-act="look" data-id="" aria-pressed="${!V.list}">Table</button><button class="btn" data-act="look" data-id="1" aria-pressed="${!!V.list}">List</button></div>`;
+  $("v-week").innerHTML=`${phone.matches?`<div class="wkt"><h1>${k===0?"This week":k===1?"Next week":k===-1?"Last week":`Week of ${long(m).replace("Monday ","")}`}</h1><button class="btn" data-act="look" data-id="${V.list?"":1}">${V.list?"Table":"List"}</button></div>`:`<div><h1>${k===0?"This week":k===1?"Next week":k===-1?"Last week":`Week of ${long(m).replace("Monday ","")}`}</h1><p class="lead">${long(m).replace("Monday ","")} to ${long(add(m,6)).replace("Sunday ","")}</p></div>`}
+${nav}${edit&&!phone.matches?`<p><b>Tap a class to change or cancel it.</b></p>`:""}${V.list?`<div class="week" style="--n:${days.length}">${days.map(d=>{const l=items(d),st=status(d);return `<div class="day"><h2>${WD[wd(d)]}<small>${d===t?"Today":+d.slice(8)+" "+MO[+d.slice(5,7)-1]}</small></h2>${l.length?dayList(l):`<p class="free">${st.k==="class"&&st.sem===2?"Not known yet. The new timetable is not out.":st.k==="off"?`No school. ${esc(st.n)}.`:st.k==="exam"?"Exam session, no classes.":"No school."}</p>`}</div>`}).join("")}</div>`:phone.matches?smallTable(days)+`<p class="sm mut">PA means practical. ${edit?"<b>Tap a class to change or cancel it.</b>":"Tap a class to see more."}</p>`:table(days)}
 ${edit?`<div class="row"><button class="btn main" data-form="add" data-date="${m}">Add a class</button></div>${tt(grp(),1).map(x=>`<p>Removed every week: ${esc(x.title)}, ${WD[x.wd]} ${x.s} <button class="btn" data-act="restore" data-id="${esc(x.sid)}">Put it back</button></p>`).join("")}`:""}${hidden()}
 <details id="dt-week"><summary>Something looks wrong?</summary><p>Tell your group leader. Only the group leader can change the timetable.</p>${home()?"<p>Deontology and Physical Education have no dates yet. They will show here when your group leader adds them.</p>":""}${edit&&n?`<p>This is school week ${n}, an ${parity(m)} week, counting from Monday 5 October. This only matters for classes that you set to odd or even weeks. <button class="btn" data-act="flip">Swap odd and even</button></p>`:""}</details>`;
 }
@@ -317,10 +328,10 @@ function vLeader(){
   const names=Object.entries(data.roster).filter(([,r])=>r.g===grp()).sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name)));
   const ad=V.att||clamp(t),as=classes(ad).filter(x=>!x.off),cur=as.find(x=>x.sid===V.sess)||as[0],aid=cur&&`${ad}_${grp()}_${cur.sid}`,abs=data.attendance[aid]?.absent||[];
   const tot=names.map(([id,r])=>{const m=Object.values(data.attendance).filter(a=>a.absent?.includes(id));return[r.name,m.length,m.map(a=>`${a.title}, ${short(a.date)}`).join("; ")]});
-  $("v-leader").innerHTML=`<h1>${edit?"Hello, group leader":"Group leader"}</h1>
+  $("v-leader").innerHTML=`<h1>${edit?"Edit the schedule":"Group leader"}</h1>
 ${edit?`<p class="lead">What do you want to do?</p>
 <div class="acts"><button class="btn main" data-act="jump" data-id="msgbox">Send tomorrow's message</button><button class="btn main" data-form="news">Tell the class something</button><a class="btn main" href="#week">Change or cancel a class</a><button class="btn main" data-form="add" data-date="${clamp(add(t,1))}">Add a class</button><button class="btn main" data-act="jump" data-id="attbox">Mark who is absent</button><button class="btn main" data-form="exam">Add an exam</button><button class="btn main" data-form="dates">Change school dates</button><button class="btn main" data-form="off">Add a day off</button></div>
-<p>To change a class or an exam, open it under Week or Exams, then use the buttons under "Group leader".</p>
+
 <div class="note"><h2>School dates</h2><p>${dateLines()}</p><details id="dt-off"><summary>Days off</summary>${Object.entries(daysOff()).sort().filter(([d])=>d>=t).map(([d,n])=>`<p>${long(d)}: ${esc(n)} <button class="btn" data-act="unoff" data-id="${d}">There is school</button></p>`).join("")}</details></div>
 <h2>Your to-do list (${open.length} left)</h2><div>${tl.map(x=>`<div class="task ${x.done?"done":""}"><input type="checkbox" id="t-${esc(x.id)}" data-task="${esc(x.id)}" ${x.done?"checked":""}><label for="t-${esc(x.id)}"><b>${esc(x.title)}</b><br><span class="mut">${esc(x.note)}</span></label><span class="sm ${!x.done&&x.due&&x.due<=add(t,3)?"warn":"mut"}" style="padding-top:9px">${x.due?short(x.due):""} <button class="btn" data-act="untask" data-id="${esc(x.id)}">Delete</button></span></div>`).join("")}</div>
 <div class="row"><button class="btn" data-form="task">Add to the list</button></div>`:`<p class="lead">This page is for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn" data-form="signin">Sign in</button>`:""}`}
@@ -350,7 +361,7 @@ function vGuide(){
   $("v-guide").innerHTML=`<div><h1>What do you need help with?</h1><p class="lead">Tap a question.</p></div>${next?`<div class="note"><p><b>Next payment:</b> ${+next[0].slice(8)} ${MO[+next[0].slice(5,7)-1]}, ${inDays(diff(t,next[0]))}.</p></div>`:""}
 <div class="qs">${Q.map(q=>`<details id="dt-${q[0]}"><summary>${q[1]}</summary>${q[2]}</details>`).join("")}</div>
 ${home()?`<p class="sm mut">Prices are from the <a href="${SRC.fees}" target="_blank" rel="noopener">2026-2027 fee list</a>. The other rules are from the 2025-2026 student guide. Check with the secretariat before you pay.</p>`:""}
-${account()}<p><a class="btn" href="#leader">I am the group leader</a></p>`;
+${account()}<p><a class="btn" href="#leader">${edit?"Edit the schedule":"I am the group leader"}</a></p>`;
 }
 
 /* ---------- dialogs ---------- */
@@ -399,7 +410,8 @@ ${edit?`<div class="row note"><b style="width:100%">Group leader</b>${x.exam?`<b
   if(!$("dlg").open)$("dlg").showModal();
 }
 
-const enter=(f,say)=>f().then(loadMe).then(()=>pull().catch(()=>{})).then(()=>{close();render();toast("You are signed in.")}).catch(e=>{const f=$("ferr");if(f){f.textContent=say(e);f.hidden=false}});
+const welcome=()=>{if(edit){location.hash="leader";toast("You can edit now.")}else toast("You are signed in.")};
+const enter=(f,say)=>f().then(loadMe).then(()=>pull().catch(()=>{})).then(()=>{close();render();welcome()}).catch(e=>{const f=$("ferr");if(f){f.textContent=say(e);f.hidden=false}});
 
 /* ---------- calendar file ---------- */
 function utc(d,hm){const g=Date.parse(`${d}T${hm}:00Z`),p=roParts(new Date(g)),seen=Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`);return new Date(2*g-seen).toISOString().replace(/[-:]|\.\d+/g,"")}
@@ -430,8 +442,8 @@ async function saveIcs(){
 /* ---------- wiring ---------- */
 const views={day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,leader:vLeader};
 function chrome(){
-  const pick=!groups().includes(V.grp)||V.pick;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").textContent=V.grp?`Group ${V.grp} (change)`:"";$("grp").hidden=pick;$("nav").hidden=pick;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
-  for(const x of document.querySelectorAll("nav a"))x.hash==="#"+(V.view==="leader"?"guide":V.view)?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current");
+  const pick=!groups().includes(V.grp)||V.pick;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").textContent=V.grp?`Group ${V.grp} (change)`:"";$("grp").hidden=pick;$("nav").hidden=pick;$("nav").classList.toggle("six",edit);$("editTab").hidden=!edit;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
+  for(const x of document.querySelectorAll("nav a"))x.hash==="#"+(V.view==="leader"&&!edit?"guide":V.view)?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current");
   for(const k in views)$("v-"+k).hidden=pick||k!==V.view;return pick;
 }
 function render(){
