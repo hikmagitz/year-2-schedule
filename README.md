@@ -12,3 +12,4 @@ Schedule, exams, map and student guide for Year II, Medicine in English, groups 
 - `TT` in `site/data.js` is the class timetable of all four groups.
 - Each push to `main` publishes the site (`.github/workflows/deploy.yml`, Settings > Pages > Source must be "GitHub Actions").
 - The leader dashboard (`#leader`) has attendance for each class, lab and seminar. Names and absences can only be read by the leaders of that class.
+- Weekly changes made on the site count from the week they are made in (`since`, `prev`); one-day changes can move a class to another day (`to`). Day notes are `news` rows with a `day`.
