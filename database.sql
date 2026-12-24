@@ -20,3 +20,14 @@ create policy "signed in reads class info, leader reads all" on public.schedule_
 create policy "leader inserts" on public.schedule_docs for insert to authenticated with check (exists (select 1 from public.schedule_leaders));
 create policy "leader updates" on public.schedule_docs for update to authenticated using (exists (select 1 from public.schedule_leaders)) with check (exists (select 1 from public.schedule_leaders));
 create policy "leader deletes" on public.schedule_docs for delete to authenticated using (exists (select 1 from public.schedule_leaders));
+
+-- Optional accounts: each person's own group and choices, readable only by that person.
+create table public.schedule_users (
+  uid uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  data jsonb not null check (jsonb_typeof(data) = 'object' and pg_column_size(data) < 20000),
+  updated_at timestamptz not null default now());
+alter table public.schedule_users enable row level security;
+revoke all on public.schedule_users from anon, authenticated;
+grant select, insert, update, delete on public.schedule_users to authenticated;
+create policy "own row only" on public.schedule_users for all to authenticated
+  using (uid = (select auth.uid())) with check (uid = (select auth.uid()));
