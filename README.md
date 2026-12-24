@@ -11,3 +11,4 @@ Schedule, exams, map and student guide for Year II, Medicine in English, groups 
 - Accounts are optional. They only keep a person's group and choices in `schedule_users`, one private row each.
 - `TT` in `site/data.js` is the class timetable of all four groups.
 - Each push to `main` publishes the site (`.github/workflows/deploy.yml`, Settings > Pages > Source must be "GitHub Actions").
+- The leader dashboard (`#leader`) has attendance for each class, lab and seminar. Names and absences can only be read by the leaders of that class.
