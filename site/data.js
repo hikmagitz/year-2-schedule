@@ -79,3 +79,7 @@ const TASKS=[
 
 const INSTAL=[["2026-09-25","First instalment"],["2026-12-11","Second instalment"],["2027-03-09","Third instalment"],["2027-05-07","Fourth instalment"]];
 const FEES=[["Resit this year, session I","250 lei"],["Resit this year, session II","500 lei"],["Exam failed or not taken in a previous year","600 lei"],["Difference exam","500 lei"],["Exam to improve a mark","500 lei"],["Redoing one practical lab","600 lei"]];
+
+// The built-in class. Other classes are rows in the schedule_classes table; their leaders fill them in on the site.
+const HOME={id:"medicine-en-2",name:"Medicine in English, Year II",short:"Year II",groups:["E21","E22","E23","E24"]};
+const FILES={[HOME.id]:{TT,EXAMS,TASKS,INSTAL}},NOFILES={TT:[],EXAMS:[],TASKS:[],INSTAL:[]};

@@ -1,7 +1,11 @@
 {
 const $=i=>document.getElementById(i),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const GROUPS=["E21","E22","E23","E24"],WD=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],MO=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const WD=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],MO=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const mem={get(k,d){try{return JSON.parse(localStorage.getItem("y2."+k))??d}catch{return d}},set(k,v){try{localStorage.setItem("y2."+k,JSON.stringify(v))}catch{}}};
+
+/* ---------- which class ---------- */
+let CLASSES=[HOME];
+const cls=()=>CLASSES.find(c=>c.id===V.cls)||HOME,files=()=>FILES[cls().id]||NOFILES,home=()=>cls()===HOME||cls().id===HOME.id,groups=()=>cls().groups;
 
 /* ---------- dates: plain strings, Bucharest clock ---------- */
 const D=d=>new Date(d+"T12:00:00Z"),iso=x=>x.toISOString().slice(0,10),add=(d,n)=>{const x=D(d);x.setUTCDate(x.getUTCDate()+n);return iso(x)};
@@ -74,11 +78,11 @@ async function authCall(path,body){
 }
 const token=(body,kind)=>authCall("token?grant_type="+kind,body),signUp=v=>authCall("signup",{email:v.email,password:v.password});
 /* a signed-in person's own choices, readable only by them */
-const mine=()=>({grp:V.grp,hide:V.hide,hour:V.hour,list:V.list});
+const mine=()=>({cls:cls().id,grp:V.grp,hide:V.hide,hour:V.hour,list:V.list});
 async function loadMe(){
   if(!auth?.u)return;const r=await api("/rest/v1/schedule_users?select=data");if(!r.ok)return;const d=(await r.json())[0]?.data;
   if(!d){if(V.grp)saveMe();return}
-  if(GROUPS.includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>SUBJ[k]);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;
+  if(CLASSES.some(c=>c.id===d.cls))V.cls=d.cls;if(groups().includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>SUBJ[k]);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;
   for(const[k,v]of Object.entries(mine()))mem.set(k,v);
 }
 async function saveMe(){if(!auth?.u)return;await fresh();if(auth)api("/rest/v1/schedule_users?on_conflict=uid",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({uid:auth.u,data:mine()})}).then(r=>{if(!r.ok)throw 0}).catch(()=>toast("Your choice is saved on this device only."))}
@@ -87,36 +91,38 @@ async function fresh(){if(auth&&Date.now()>auth.x)try{await token({refresh_token
 function signOut(){if(auth)api("/auth/v1/logout?scope=local",{method:"POST"}).catch(()=>{});auth=null;edit=false;mem.set("auth",null);for(const c of["tasks","roster","attendance"])data[c]={};render()}
 async function pull(){
   await fresh();
-  const r=await api("/rest/v1/schedule_docs?select=col,id,data");if(!r.ok)throw{code:"unavailable"};
+  const cr=await api("/rest/v1/schedule_classes?select=id,name,short,groups&order=name").catch(()=>0),cl=cr&&cr.ok?await cr.json():[],was=JSON.stringify(CLASSES);if(cl.length)CLASSES=cl;
+  const at=cls().id,r=await api("/rest/v1/schedule_docs?select=col,id,data&cls=eq."+at);if(!r.ok)throw{code:"unavailable"};
   const rows=await r.json(),n=Object.fromEntries(Object.keys(data).map(k=>[k,{}]));
   for(const x of rows)if(n[x.col])n[x.col][x.id]=x.data;
-  let lead=false;if(auth){const l=await api("/rest/v1/schedule_leaders?select=uid");lead=l.ok&&(await l.json()).length>0}
-  if(lead!==edit||JSON.stringify(n)!==JSON.stringify(data)){Object.assign(data,n);edit=lead;if(!$("dlg").open)render()}
+  let lead=false;if(auth){const l=await api("/rest/v1/schedule_leaders?select=uid&cls=eq."+at);lead=l.ok&&(await l.json()).length>0}
+  if(at!==cls().id)return; // the person changed class meanwhile
+  if(was!==JSON.stringify(CLASSES)||lead!==edit||JSON.stringify(n)!==JSON.stringify(data)){Object.assign(data,n);edit=lead;if(!$("dlg").open)render()}
 }
 async function site(){
   mode=SITE.url?"site":"none";if(!SITE.url)return render();
   db={doc:p=>{const[col,id]=p.split("/"),ok=r=>{if(!r.ok)throw{code:r.status===401||r.status===403?"invalid_argument":"unavailable"}};return{
-    async set(d){await fresh();ok(await api("/rest/v1/schedule_docs?on_conflict=col,id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({col,id,data:d})}))},
-    async delete(){await fresh();ok(await api(`/rest/v1/schedule_docs?col=eq.${col}&id=eq.${encodeURIComponent(id)}`,{method:"DELETE"}))}}}};
+    async set(d){await fresh();ok(await api("/rest/v1/schedule_docs?on_conflict=cls,col,id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({cls:cls().id,col,id,data:d})}))},
+    async delete(){await fresh();ok(await api(`/rest/v1/schedule_docs?cls=eq.${cls().id}&col=eq.${col}&id=eq.${encodeURIComponent(id)}`,{method:"DELETE"}))}}}};
   render();const go=()=>document.hidden||saving?0:pull().catch(()=>{});
-  if(auth)await fresh().then(loadMe).catch(()=>{});
   await pull().catch(()=>toast("Class changes could not be loaded. The timetable below may be out of date."));
+  if(auth)await loadMe().then(()=>pull()).catch(()=>{});
   clearInterval(timer);timer=setInterval(go,60000);document.addEventListener("visibilitychange",go);render();
 }
 
 /* ---------- schedule ---------- */
-const V={view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),att:null,sess:"",msg:null};
-const grp=()=>V.grp||"E21";
+const V={cls:mem.get("cls",""),view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),att:null,sess:"",msg:null};
+const grp=()=>groups().includes(V.grp)?V.grp:groups()[0];
 const TYPES=["Lecture","Seminar","Practical","Other"];
 const okT=t=>/^\d\d:\d\d$/.test(t||"")?t:"",place=k=>PLACES[k]?k:"";
 const text=(v,d="")=>String(v||d);
 function exams(all){
   const own=Object.entries(data.exams).filter(([,o])=>o.k==="add"&&isD(o.date)).map(([id])=>({id,own:1,date:"",title:"Exam",fmt:"",warn:"",info:"",subj:"",place:""}));
-  return [...EXAMS,...own].filter(x=>data.exams[x.id]?.k!=="gone").map(x=>{const o=data.exams[x.id];return o?{...x,title:text(o.title,x.title),fmt:text(o.fmt,x.fmt),date:isD(o.date)?o.date:x.date,s:okT(o.s),e:okT(o.e),place:place(o.place)||x.place,room:text(o.room),warn:o.sure?"":x.warn,note:text(o.note),ed:1}:x}).filter(x=>all||!V.hide.includes(x.subj)).sort((a,b)=>(a.date+(a.s||"99")).localeCompare(b.date+(b.s||"99")));
+  return [...files().EXAMS,...own].filter(x=>data.exams[x.id]?.k!=="gone").map(x=>{const o=data.exams[x.id];return o?{...x,title:text(o.title,x.title),fmt:text(o.fmt,x.fmt),date:isD(o.date)?o.date:x.date,s:okT(o.s),e:okT(o.e),place:place(o.place)||x.place,room:text(o.room),warn:o.sure?"":x.warn,note:text(o.note),ed:1}:x}).filter(x=>all||!V.hide.includes(x.subj)).sort((a,b)=>(a.date+(a.s||"99")).localeCompare(b.date+(b.s||"99")));
 }
 const WKS=["","odd","even","some"];
 function tt(g,gone){ // the normal week of one group, with the leader's every-week changes
-  return TT.filter(t=>t.g.includes(g)&&(data.changes[t.sid]?.k==="gone")===!!gone).map(t=>{const s=SUBJ[t.subj],x={...t,title:s[0],color:s[1],prof:s[2]},c=data.changes[t.sid];
+  return files().TT.filter(t=>t.g.includes(g)&&(data.changes[t.sid]?.k==="gone")===!!gone).map(t=>{const s=SUBJ[t.subj],x={...t,title:s[0],color:s[1],prof:s[2]},c=data.changes[t.sid];
     return c?.k==="base"?{...x,wd:+c.wd||x.wd,s:okT(c.s)||x.s,e:okT(c.e)||x.e,title:text(c.title,x.title),type:text(c.type,x.type),place:place(c.place),room:text(c.room),note:text(c.note),wk:WKS.includes(c.wk)?c.wk:x.wk,base:1}:x});
 }
 const dayChange=(x,c)=>{if(!c)return x;x.note=text(c.note,x.note);if(c.k==="cancel")x.off=1;else{x.s=okT(c.s)||x.s;x.e=okT(c.e)||x.e;x.place=place(c.place);x.room=text(c.room);x.title=text(c.title,x.title);x.ed=1}return x};
@@ -226,20 +232,23 @@ function dayList(l){
 const newsBox=()=>Object.entries(data.news).filter(([,n])=>(n.g==="all"||n.g===grp())&&(!n.until||n.until>=today())).map(([id,n])=>`<div class="news"><p><b>From your group leader:</b><br>${esc(n.text)}</p>${edit?`<button class="btn" data-act="unnews" data-id="${esc(id)}">Remove</button>`:""}</div>`).join("");
 const inDays=n=>n===0?"today":n===1?"tomorrow":`in ${n} days`;
 function vPick(){
-  $("v-pick").innerHTML=`<h1>Which group are you in?</h1><div class="pick">${GROUPS.map(g=>`<button data-grp="${g}">${g}</button>`).join("")}</div><p class="lead">You only choose once. You can change it later at the top.</p>${mode==="site"&&!auth?`<button class="btn" data-form="signin">I have an account</button>`:""}`;
+  const many=CLASSES.length>1,acc=mode==="site"&&!auth?`<button class="btn" data-form="signin">I have an account</button>`:"";
+  $("v-pick").innerHTML=many&&(!V.cls||V.pick===2)?`<h1>Which class are you in?</h1><div class="pickc">${CLASSES.map(c=>`<button class="btn" data-cls="${esc(c.id)}">${esc(c.name)}</button>`).join("")}</div>${acc}`:
+  `<h1>Which group are you in?</h1>${many?`<p class="lead">${esc(cls().name)} <button class="btn" data-act="reclass">Not my class</button></p>`:""}<div class="pick">${groups().map(g=>`<button data-grp="${esc(g)}">${esc(g)}</button>`).join("")}</div><p class="lead">You only choose once. You can change it later at the top.</p>${acc}`;
 }
 let mini;
 function dayBody(d,l,main){
   const live=l.filter(x=>!x.off),f=live[0];
   return `${f?`<div class="start"><p>Be here first:</p><div class="big">${f.s||"Time?"}</div><h3>${f.place?esc(PLACES[f.place].n):"Place not known yet"}</h3><p>${[f.room||(f.exam?"Room not known yet":""),f.place&&PLACES[f.place].a].filter(Boolean).map(esc).join("<br>")}</p>${go(f.place,main)}</div>`:""}${l.length?`<div class="all"><h3>The whole day</h3>${dayList(l)}</div>`:""}`;
 }
+const empty=()=>!files().TT.length&&!exams(1).length&&!Object.values(data.changes).some(c=>c.k==="add");
 function vDay(){
   const t=today(),tm=add(t,1),d=V.day||clamp(tm),l=items(d),live=l.filter(x=>!x.off),st=status(d),name=d===t?"Today":"Tomorrow";
   const nx=live.length?null:nextDay(add(d,1)),shown=live.length?l:nx?items(nx):[],ks=[...new Set(shown.filter(x=>!x.off&&x.place).map(x=>x.place))],ex=exams().find(x=>x.date>t);
   const count=l=>{const n=l.filter(x=>!x.off),c=n.filter(x=>!x.exam).length,e=n.length-c;return[e&&`${e} exam${e>1?"s":""}`,c&&`${c} class${c>1?"es":""}`].filter(Boolean).join(" and ")};
   const map=`<div class="where"><h3>Where it is</h3><div class="map mini" id="mini"></div><p class="attr">© OpenStreetMap contributors, Overture Maps</p></div>`;
   $("v-day").innerHTML=`${newsBox()}<div class="swap" role="group" aria-label="Day"><button class="btn" data-act="today" aria-pressed="${d===t}">Today</button><button class="btn" data-act="tomorrow" aria-pressed="${d!==t}">Tomorrow</button></div>
-<article class="panel now"><header><h2>${name}</h2><span>${long(d)}</span></header><div class="in"><h1>${live.length?`You have ${count(l)}`:st.k==="exam"?"No exam":"No school"}</h1>${live.length?"":`<p class="lead">${st.k==="class"?"Free day":esc(st.n)}. You can stay at home.</p>`}${l.length?dayBody(d,l,1)+(ks.length&&live.length?map:""):""}</div></article>
+<article class="panel now"><header><h2>${name}</h2><span>${long(d)}</span></header><div class="in"><h1>${live.length?`You have ${count(l)}`:empty()?"Nothing here yet":st.k==="exam"?"No exam":"No school"}</h1>${live.length?"":`<p class="lead">${empty()?"The group leader of this class has not added the schedule yet.":`${st.k==="class"?"Free day":esc(st.n)}. You can stay at home.`}</p>`}${l.length?dayBody(d,l,1)+(ks.length&&live.length?map:""):""}</div></article>
 ${nx?`<article class="panel next"><header><h2>${status(nx).k==="exam"?"Next exam day":"Next school day"}</h2><span>${long(nx)}, <b>${inDays(diff(t,nx))}</b></span></header><div class="in"><p class="lead">This is not ${name.toLowerCase()}. You have ${count(shown)} on ${long(nx)}.</p>${dayBody(nx,shown)}${ks.length?map:""}</div></article>`:""}
 <div class="two"><div class="note"><h2>Want a reminder on your phone?</h2><p>Every evening, your phone tells you what you have the next day.</p><div class="row"><label for="hour">Remind me at</label><select id="hour" class="fit">${["18:00","19:00","20:00","21:00","22:00"].map(h=>`<option ${h===V.hour?"selected":""}>${h}</option>`).join("")}</select>${!window.claude||dl?`<button class="btn main" data-act="ics">Yes, remind me</button>`:""}</div>${V.saved?`<ol class="steps"><li><span>Open the file you just got.</span></li><li><span>Tap <b>Add all</b>.</span></li><li><span>Finished!</span></li></ol><p>If your group leader changes a class, do this again.</p>`:""}</div>
 ${ex?`<div class="count"><p>Next exam</p><h2>${esc(ex.title)}</h2><div class="big">${inDays(diff(t,ex.date))}</div><p>${long(ex.date)}${ex.s?`, at ${ex.s}`:""}</p><a class="btn" href="#exams">See all exams</a></div>`:""}</div>`;
@@ -262,21 +271,21 @@ function vWeek(){
 <div class="swap" role="group" aria-label="How to show the week"><button class="btn" data-act="look" data-id="" aria-pressed="${!V.list}">Table</button><button class="btn" data-act="look" data-id="1" aria-pressed="${!!V.list}">List</button></div>
 ${V.list?`<div class="week" style="--n:${days.length}">${days.map(d=>{const l=items(d),st=status(d);return `<div class="day"><h2>${WD[wd(d)]}<small>${d===t?"Today":+d.slice(8)+" "+MO[+d.slice(5,7)-1]}</small></h2>${l.length?dayList(l):`<p class="free">${st.k==="class"&&st.sem===2?"Not known yet. The new timetable is not out.":st.k==="off"?`No school. ${esc(st.n)}.`:st.k==="exam"?"Exam session, no classes.":"No school."}</p>`}</div>`}).join("")}</div>`:`<p class="slide"><b>Slide the table sideways</b> to see every hour. Tap a class to see more.</p>`+table(days)}
 ${edit?`<div class="row"><button class="btn main" data-form="add" data-date="${m}">Add a class</button></div>${tt(grp(),1).map(x=>`<p>Removed every week: ${esc(x.title)}, ${WD[x.wd]} ${x.s} <button class="btn" data-act="restore" data-id="${esc(x.sid)}">Put it back</button></p>`).join("")}`:""}${hidden()}
-<details id="dt-week"><summary>Something looks wrong?</summary><p>Tell your group leader. Only the group leader can change the timetable.</p><p>Deontology and Physical Education have no dates yet. They will show here when your group leader adds them.</p>${edit&&n?`<p>This is school week ${n}, an ${parity(m)} week, counting from Monday 5 October. This only matters for classes that you set to odd or even weeks. <button class="btn" data-act="flip">Swap odd and even</button></p>`:""}</details>`;
+<details id="dt-week"><summary>Something looks wrong?</summary><p>Tell your group leader. Only the group leader can change the timetable.</p>${home()?"<p>Deontology and Physical Education have no dates yet. They will show here when your group leader adds them.</p>":""}${edit&&n?`<p>This is school week ${n}, an ${parity(m)} week, counting from Monday 5 October. This only matters for classes that you set to odd or even weeks. <button class="btn" data-act="flip">Swap odd and even</button></p>`:""}</details>`;
 }
 const hidden=()=>V.hide.length?`<div class="row">${V.hide.map(s=>`<button class="btn" data-act="show" data-id="${esc(s)}">Show ${esc(SUBJ[s]?.[0])} again</button>`).join("")}</div>`:"";
 const how=s=>s.replace(/^MCQ/,"Multiple choice questions").replace(/MCQ/g,"multiple choice questions");
 function vExams(){
   const t=today(),l=exams(),left=l.filter(x=>x.date>=t),past=l.filter(x=>x.date<t);
   const one=x=>{const c=clash(x),n=diff(t,x.date);return `<article class="exam"><div class="d">${+x.date.slice(8)}<small>${MO[+x.date.slice(5,7)-1]}</small></div><div><h2>${esc(x.title)}</h2><p class="when"><b>${WD[wd(x.date)]}${x.s?`, ${esc(time(x))}`:""}</b>${n>=0?` (${inDays(n)})`:""}</p>${x.s?"":`<p class="warn">Time not known yet.</p>`}<p><b>Where:</b> ${esc(where(x))}</p>${x.fmt?`<p><b>What:</b> ${esc(how(x.fmt))}</p>`:""}${x.info&&x.id!=="ro"?`<p>${esc(x.info)}</p>`:""}${x.warn?`<p class="warn">Careful: ${esc(x.warn)}</p>`:""}${c.length?`<p class="warn">Careful: you also have ${esc(c.map(k=>`${k.title} (${time(k)})`).join(" and "))} at that time. Ask your group leader.</p>`:""}${x.note?`<p><b>From your group leader:</b> ${esc(x.note)}</p>`:""}<div class="row">${go(x.place)}<button class="btn" data-open="exam" data-id="${x.id}" data-date="${x.date}">More</button></div></div></article>`};
-  $("v-exams").innerHTML=`<div><h1>${left.length?`You have ${left.length} exam${left.length>1?"s":""}`:"No more exams"}</h1>${left.length?`<p class="lead">The first one is ${inDays(diff(t,left[0].date))}.</p>`:""}</div><div class="exams">${left.map(one).join("")}</div>${edit?`<div class="row"><button class="btn main" data-form="exam">Add an exam</button></div>${EXAMS.filter(x=>data.exams[x.id]?.k==="gone").map(x=>`<p>Removed: ${esc(x.title)} <button class="btn" data-act="unexam" data-id="${x.id}">Put it back</button></p>`).join("")}`:""}${hidden()}${past.length?`<details id="dt-past"><summary>Exams that are over (${past.length})</summary><div class="exams">${past.map(one).join("")}</div></details>`:""}
-<details id="dt-ex"><summary>Something looks wrong?</summary><p>Ask your group leader first. Then check the <a href="${SRC.ex}" target="_blank" rel="noopener">official exam timetable</a>. The practical tests are only in the class file.</p></details>`;
+  $("v-exams").innerHTML=`<div><h1>${left.length?`You have ${left.length} exam${left.length>1?"s":""}`:"No more exams"}</h1>${left.length?`<p class="lead">The first one is ${inDays(diff(t,left[0].date))}.</p>`:""}</div><div class="exams">${left.map(one).join("")}</div>${edit?`<div class="row"><button class="btn main" data-form="exam">Add an exam</button></div>${files().EXAMS.filter(x=>data.exams[x.id]?.k==="gone").map(x=>`<p>Removed: ${esc(x.title)} <button class="btn" data-act="unexam" data-id="${x.id}">Put it back</button></p>`).join("")}`:""}${hidden()}${past.length?`<details id="dt-past"><summary>Exams that are over (${past.length})</summary><div class="exams">${past.map(one).join("")}</div></details>`:""}
+<details id="dt-ex"><summary>Something looks wrong?</summary><p>Ask your group leader first.${home()?` Then check the <a href="${SRC.ex}" target="_blank" rel="noopener">official exam timetable</a>. The practical tests are only in the class file.`:""}</p></details>`;
 }
 let big;
-const used=()=>Object.keys(PLACES).filter(k=>[...GROUPS.flatMap(g=>tt(g)),...exams(1),...Object.values(data.changes)].some(x=>x.place===k));
+const used=()=>Object.keys(PLACES).filter(k=>[...groups().flatMap(g=>tt(g)),...exams(1),...Object.values(data.changes)].some(x=>x.place===k));
 function vMap(){
   if(!big)big=mapView($("bigmap"));
-  const u=used();if(vMap.u!==u.join()){vMap.u=u.join();big.set(u,u)}else big.draw();
+  const u=used().length?used():Object.keys(PLACES);if(vMap.u!==u.join()){vMap.u=u.join();big.set(u,u)}else big.draw();
   $("places").innerHTML=u.map(k=>{const p=PLACES[k],s=[...new Set(tt(grp()).filter(t=>t.place===k&&!V.hide.includes(t.subj)).map(t=>t.title))];
     return `<li><h2>${esc(p.n)}</h2><p>${esc(p.a)}</p>${s.length?`<p><b>You have here:</b> ${esc(s.join(", "))}</p>`:""}<div class="row">${go(k,1)}<button class="btn" data-place="${k}">Show on map</button></div></li>`}).join("");
 }
@@ -284,7 +293,7 @@ function message(d,g){
   const l=items(d,g).filter(x=>!x.off),c=items(d,g).filter(x=>x.off),ks=[...new Set(l.map(x=>x.place).filter(Boolean))];
   return `${long(d)} (${g})\n\n`+(l.length?l.map(x=>`${time(x)}\n${x.title}${x.exam?"":", "+x.type.toLowerCase()}\n${where(x)}${x.wk==="some"?"\n(not every week, please check)":""}${x.note?"\nNote: "+x.note:""}`).join("\n\n"):`No classes. ${status(d).k==="class"?"":status(d).n+"."}`)+(c.length?"\n\nCancelled: "+c.map(x=>`${x.title} at ${x.s}`).join(", "):"")+(ks.length?"\n\n"+ks.map(k=>`${PLACES[k].n}: ${PLACES[k].a}\n${gmap(k)}`).join("\n"):"");
 }
-const allTasks=()=>[...TASKS.filter(t=>!data.tasks[t.id]?.gone).map(t=>({...t,done:!!data.tasks[t.id]?.done})),...Object.entries(data.tasks).filter(([,t])=>t.title).map(([id,t])=>({id,own:1,title:String(t.title),due:/^\d{4}-\d\d-\d\d$/.test(t.due)?t.due:"",note:String(t.note||""),done:!!t.done}))].sort((a,b)=>a.done-b.done||(a.due||"9").localeCompare(b.due||"9"));
+const allTasks=()=>[...files().TASKS.filter(t=>!data.tasks[t.id]?.gone).map(t=>({...t,done:!!data.tasks[t.id]?.done})),...Object.entries(data.tasks).filter(([,t])=>t.title).map(([id,t])=>({id,own:1,title:String(t.title),due:/^\d{4}-\d\d-\d\d$/.test(t.due)?t.due:"",note:String(t.note||""),done:!!t.done}))].sort((a,b)=>a.done-b.done||(a.due||"9").localeCompare(b.due||"9"));
 const DL={wb:"Winter break starts",back:"School starts again",ex1:"Winter exams start",ex1e:"Winter exams end",s2:"Semester 2 starts",ex2:"Summer exams start",ex2e:"Summer exams end"};
 const dateLines=()=>Object.entries(dates()).map(([k,d])=>`${DL[k]}: <b>${long(d)}</b>`).join("<br>");
 function vLeader(){
@@ -300,8 +309,8 @@ ${edit?`<p class="lead">What do you want to do?</p>
 <h2>Your to-do list (${open.length} left)</h2><div>${tl.map(x=>`<div class="task ${x.done?"done":""}"><input type="checkbox" id="t-${esc(x.id)}" data-task="${esc(x.id)}" ${x.done?"checked":""}><label for="t-${esc(x.id)}"><b>${esc(x.title)}</b><br><span class="mut">${esc(x.note)}</span></label><span class="sm ${!x.done&&x.due&&x.due<=add(t,3)?"warn":"mut"}" style="padding-top:9px">${x.due?short(x.due):""} <button class="btn" data-act="untask" data-id="${esc(x.id)}">Delete</button></span></div>`).join("")}</div>
 <div class="row"><button class="btn" data-form="task">Add to the list</button></div>`:`<p class="lead">This page is for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn" data-form="signin">Sign in</button>`:""}`}
 <div class="two" id="msgbox"><div class="note"><h2>Message for the group chat</h2><div class="row"><label for="msgd">Day</label><input type="date" id="msgd" class="fit" value="${d}" min="${FIRST}" max="${LAST}"></div><textarea id="msgt" aria-label="Message text">${esc(txt)}</textarea><div class="row"><button class="btn main" data-act="copy">Copy message</button><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Open in WhatsApp</a></div></div>
-<div><h2>Every week</h2><ul>${["Each evening: send tomorrow's message to the group chat.","Monday: look for a new revision of the timetable on the <a href='"+SRC.page+"' target='_blank' rel='noopener'>faculty page</a>.","After each practical: write down who was absent, so nobody drops under 70% without knowing.","If someone was ill: remind them that the medical certificate is due within 3 working days.","When a professor changes a room or hour: change it here first, then post it."].map(x=>`<li style="padding:9px 0;border-top:1px solid var(--line)">${x}</li>`).join("")}</ul>
-<h2 style="margin-top:22px">Faculty secretariat</h2><p style="margin-top:8px">Monday 12:00 to 14:00, Wednesday 10:00 to 12:00, Thursday 12:00 to 14:00<br>Strada Gheorghe Petrașcu 67A<br><a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a><br><a href="tel:+40213161646">+40 21 316 16 46</a></p><p class="sm mut" style="margin-top:8px">Rules quoted here: <a href="${SRC.ects}" target="_blank" rel="noopener">university regulation on student activity</a>, 2023 version.</p></div></div>
+<div><h2>Every week</h2><ul>${["Each evening: send tomorrow's message to the group chat.",home()?"Monday: look for a new revision of the timetable on the <a href='"+SRC.page+"' target='_blank' rel='noopener'>faculty page</a>.":"Monday: look for a new timetable from your faculty.","After each practical: write down who was absent, so nobody drops under 70% without knowing.","If someone was ill: remind them that the medical certificate is due within 3 working days.","When a professor changes a room or hour: change it here first, then post it."].map(x=>`<li style="padding:9px 0;border-top:1px solid var(--line)">${x}</li>`).join("")}</ul>
+${home()?`<h2 style="margin-top:22px">Faculty secretariat</h2><p style="margin-top:8px">Monday 12:00 to 14:00, Wednesday 10:00 to 12:00, Thursday 12:00 to 14:00<br>Strada Gheorghe Petrașcu 67A<br><a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a><br><a href="tel:+40213161646">+40 21 316 16 46</a></p><p class="sm mut" style="margin-top:8px">Rules quoted here: <a href="${SRC.ects}" target="_blank" rel="noopener">university regulation on student activity</a>, 2023 version.</p>`:""}</div></div>
 ${edit?`<div id="attbox"><h2>Who is absent in ${grp()}?</h2><p class="mut" style="margin:6px 0 14px">Only the group leader can see names and absences.</p>
 ${names.length?`<div class="row"><label for="attd">Day</label><input type="date" id="attd" class="fit" value="${ad}" min="${FIRST}" max="${LAST}">${as.length?`<select id="atts" class="fit" aria-label="Class">${as.map(x=>`<option value="${esc(x.sid)}" ${x===cur?"selected":""}>${esc(x.s+" "+x.title+", "+x.type.toLowerCase())}</option>`).join("")}</select>`:"<span class='mut'>No classes that day.</span>"}</div>
 ${cur?`<p style="margin:14px 0 8px">Tap everyone who is <b>absent</b> (${abs.length} so far):</p><div class="chips">${names.map(([id,r])=>`<button class="btn" data-act="abs" data-id="${esc(id)}" aria-pressed="${abs.includes(id)}">${esc(r.name)}</button>`).join("")}</div>`:""}
@@ -311,32 +320,33 @@ ${cur?`<p style="margin:14px 0 8px">Tap everyone who is <b>absent</b> (${abs.len
 
 const account=()=>mode!=="site"?"":`<div class="note" id="account"><h2>Your account</h2>${auth?`<p>You are signed in as <b>${esc(auth.m||"")}</b>. Your group and choices are saved for all your devices.</p><button class="btn" data-act="signout">Sign out</button>`:`<p>You do not need one. With an account, your group and your choices are the same on your phone and your computer.</p><div class="row"><button class="btn main" data-form="signup">Make an account</button><button class="btn" data-form="signin">Sign in</button></div>`}</div>`;
 function vGuide(){
-  const t=today(),next=INSTAL.find(x=>x[0]>=t),fee=n=>FEES[n][1],mail=`<a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a>`;
+  const t=today(),next=files().INSTAL.find(x=>x[0]>=t),fee=n=>FEES[n][1],mail=`<a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a>`;
   const Q=[["ill","I am ill. What do I do?",`<ol class="steps"><li><span>Tell your group leader.</span></li><li><span>Get a medical certificate from the doctor.</span></li><li><span>Give it to the secretariat with a written request, <b>within 3 working days</b> after you are well.</span></li></ol><p>Late certificates are not accepted.</p>`],
   ["lab","I missed a practical. Is it bad?",`<p>You must go to <b>70%</b> of the practicals, or you cannot take the exam.</p><p>One practical a week means you can miss <b>4 at most</b> in a semester.</p><p>To do one again, ask the secretariat when. It costs ${fee(5)} each.</p>`],
   ["fail","I failed an exam. What now?",`<ol class="steps"><li><span>You can take it again in the next resit session.</span></li><li><span>Pay before the exam: ${fee(0)} in session I, ${fee(1)} in session II.</span></li><li><span>Email the receipt to ${mail} before the exam.</span></li></ol><p>For an exam from another year, it costs ${fee(2)}. Without the receipt, you cannot take the exam.</p>`],
   ["better","I passed, but I want a better mark",`<p>You can try again in up to 4 subjects a year. It costs ${fee(4)} each.</p>`],
-  ["pay","When do I pay for school?",`<table class="fees">${INSTAL.map(x=>`<tr class="${x[0]<t?"past":""}"><td>${x[1]}${x[0]<t?" (date passed)":""}</td><td>${+x[0].slice(8)} ${MO[+x[0].slice(5,7)-1]}</td></tr>`).join("")}</table><p>Year II costs <b>12,500 €</b> for the year if you are from the EU, and <b>15,500 €</b> if you are not.</p><p>If you pay late, you pay a little more every day. If you have not paid what is due, you cannot take the exams.</p>`],
+  ["pay","When do I pay for school?",`<table class="fees">${files().INSTAL.map(x=>`<tr class="${x[0]<t?"past":""}"><td>${x[1]}${x[0]<t?" (date passed)":""}</td><td>${+x[0].slice(8)} ${MO[+x[0].slice(5,7)-1]}</td></tr>`).join("")}</table><p>Year II costs <b>12,500 €</b> for the year if you are from the EU, and <b>15,500 €</b> if you are not.</p><p>If you pay late, you pay a little more every day. If you have not paid what is due, you cannot take the exams.</p>`],
   ["pass","How do I get into Year III?",`<p>You need <b>120 credits</b> in total by <b>20 September</b>. You get credits when you pass an exam.</p><p>Physical Education and optional subjects do not count.</p><p>Not enough? You can ask to extend your studies, but only twice in all 6 years.</p>`],
   ["codes","What do E, C and V mean?",`<p><b>E</b> is a big exam in the exam session.</p><p><b>C</b> is a smaller exam near the end of classes, for example Romanian.</p><p><b>V</b> means you are marked during the semester, for example in Deontology.</p>`],
   ["who","Who can I ask?",`<p><b>First:</b> your group leader.</p><p><b>Then the secretariat</b>, Strada Gheorghe Petrașcu 67A:<br>Monday 12:00 to 14:00<br>Wednesday 10:00 to 12:00<br>Thursday 12:00 to 14:00<br>${mail}<br><a href="tel:+40213161646">+40 21 316 16 46</a></p><p><b>Year tutor:</b> Dr Ioana Munteanu, <a href="mailto:ioana.munteanu@prof.utm.ro">ioana.munteanu@prof.utm.ro</a> (from last year's list)</p>`],
   ["later","What about Years III to VI?",`<p><b>Credits you need:</b> 165 for Year IV, 240 for Year V, 285 for Year VI.</p><p><b>Final thesis:</b> you upload it only once, from your university email. At most 50% may match other texts on the first check, and 5% on the second.</p>`]];
+  if(!home())Q.splice(0,Q.length,["ill","I am ill. What do I do?","<p>Tell your group leader first. Then ask your faculty what paper you need.</p>"],["who","Who can I ask?","<p>Ask your group leader.</p>"]);
   $("v-guide").innerHTML=`<div><h1>What do you need help with?</h1><p class="lead">Tap a question.</p></div>${next?`<div class="note"><p><b>Next payment:</b> ${+next[0].slice(8)} ${MO[+next[0].slice(5,7)-1]}, ${inDays(diff(t,next[0]))}.</p></div>`:""}
 <div class="qs">${Q.map(q=>`<details id="dt-${q[0]}"><summary>${q[1]}</summary>${q[2]}</details>`).join("")}</div>
-<p class="sm mut">Prices are from the <a href="${SRC.fees}" target="_blank" rel="noopener">2026-2027 fee list</a>. The other rules are from the 2025-2026 student guide. Check with the secretariat before you pay.</p>
+${home()?`<p class="sm mut">Prices are from the <a href="${SRC.fees}" target="_blank" rel="noopener">2026-2027 fee list</a>. The other rules are from the 2025-2026 student guide. Check with the secretariat before you pay.</p>`:""}
 ${account()}<p><a class="btn" href="#leader">I am the group leader</a></p>`;
 }
 
 /* ---------- dialogs ---------- */
 const F=(id,l,h)=>`<label class="f" for="f-${id}">${l}${h}</label>`,inp=(id,l,v="",a="")=>F(id,l,`<input id="f-${id}" name="${id}" value="${esc(v)}" ${a}>`);
 const sel=(id,l,o,v)=>F(id,l,`<select id="f-${id}" name="${id}">${o.map(([k,n])=>`<option value="${esc(k)}" ${k===v?"selected":""}>${esc(n)}</option>`).join("")}</select>`);
-const PL=[["","Not given"],...Object.entries(PLACES).map(([k,p])=>[k,p.n])],GR=[["all","Everyone"],...GROUPS.map(g=>[g,g])];
+const PL=[["","Not given"],...Object.entries(PLACES).map(([k,p])=>[k,p.n])],GR=()=>[["all","Everyone"],...groups().map(g=>[g,g])];
 const forms={
- add:a=>({t:"Add a class",b:inp("title","Name","","required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(x=>[x,x]),"Lecture")+sel("g","Group",GR,grp())+inp("date","Date",a.date||today(),`type=date required min=${FIRST} max=${LAST}`)+sel("weekly","Repeats",[["","Only that day"],["1","Every week"]],"")+inp("s","Starts","10:00","type=time required")+inp("e","Ends","12:00","type=time required")+sel("place","Place",PL,"ior")+inp("room","Room","","maxlength=80")}</div>`+inp("until","If weekly, last date","2027-05-23",`type=date min=${FIRST} max=${LAST}`)+inp("note","Note","","maxlength=300"),
+ add:a=>({t:"Add a class",b:inp("title","Name","","required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(x=>[x,x]),"Lecture")+sel("g","Group",GR(),grp())+inp("date","Date",a.date||today(),`type=date required min=${FIRST} max=${LAST}`)+sel("weekly","Repeats",[["","Only that day"],["1","Every week"]],"")+inp("s","Starts","10:00","type=time required")+inp("e","Ends","12:00","type=time required")+sel("place","Place",PL,"ior")+inp("room","Room","","maxlength=80")}</div>`+inp("until","If weekly, last date","2027-05-23",`type=date min=${FIRST} max=${LAST}`)+inp("note","Note","","maxlength=300"),
    go:v=>v.e<=v.s?"The end must be after the start.":save("changes","x"+newId(),{...v,weekly:!!v.weekly,k:"add"})}),
  edit:a=>{const x=classes(a.date).find(c=>c.sid===a.id);return x&&{t:`Change ${x.title}, only on ${short(a.date)}`,b:inp("title","Name",x.title,"required maxlength=80")+`<div class="grid2">${inp("s","Starts",x.s,"type=time required")+inp("e","Ends",x.e,"type=time required")+sel("place","Place",PL,x.place)+inp("room","Room",x.room,"maxlength=80")}</div>`+inp("note","Note for the class",x.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id+"."+a.date,{...v,k:"edit"})}},
  base:a=>{const own=data.changes[a.id]?.k==="add"&&data.changes[a.id];
-   if(own)return{t:`Change ${text(own.title)}`,b:inp("title","Name",own.title,"required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(x=>[x,x]),own.type)+sel("g","Group",GR,own.g)+inp("date",own.weekly?"First date":"Date",own.date,`type=date required min=${FIRST} max=${LAST}`)+(own.weekly?inp("until","Last date",own.until,`type=date min=${FIRST} max=${LAST}`):"")+inp("s","Starts",own.s,"type=time required")+inp("e","Ends",own.e,"type=time required")+sel("place","Place",PL,own.place)+inp("room","Room",own.room,"maxlength=80")}</div>`+inp("note","Note",own.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id,{...own,...v})};
+   if(own)return{t:`Change ${text(own.title)}`,b:inp("title","Name",own.title,"required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(x=>[x,x]),own.type)+sel("g","Group",GR(),own.g)+inp("date",own.weekly?"First date":"Date",own.date,`type=date required min=${FIRST} max=${LAST}`)+(own.weekly?inp("until","Last date",own.until,`type=date min=${FIRST} max=${LAST}`):"")+inp("s","Starts",own.s,"type=time required")+inp("e","Ends",own.e,"type=time required")+sel("place","Place",PL,own.place)+inp("room","Room",own.room,"maxlength=80")}</div>`+inp("note","Note",own.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id,{...own,...v})};
    const x=tt(grp()).find(c=>c.sid===a.id);return x&&{t:`Change ${x.title}, every week`,b:`<p>This changes it for ${x.g.join(", ")}.</p>`+inp("title","Name",x.title,"required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(k=>[k,k]),x.type)+sel("wd","Day",[1,2,3,4,5,6].map(k=>[String(k),WD[k]]),String(x.wd))+inp("s","Starts",x.s,"type=time required")+inp("e","Ends",x.e,"type=time required")+sel("place","Place",PL,x.place)+inp("room","Room",x.room,"maxlength=80")}</div>`+sel("wk","Which weeks",[["","Every week"],["odd","Odd weeks"],["even","Even weeks"],["some","Not every week"]],x.wk.replace("?",""))+inp("note","Note for the class",x.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id,{...v,k:"base"})}},
  exam:a=>{const x=exams(1).find(c=>c.id===a.id)||{title:"",date:"",s:"",e:"",place:"ior",room:"",fmt:""},id=x.id||"x"+newId();return{t:x.id?`Change ${x.title} exam`:"Add an exam",b:inp("title","Subject",x.title,"required maxlength=80")+`<div class="grid2">${inp("date","Date",x.date,`type=date required min=${FIRST} max=${LAST}`)+sel("place","Place",PL,x.place)+inp("s","Starts",x.s,"type=time")+inp("e","Ends",x.e,"type=time")}</div>`+inp("room","Room",x.room,"maxlength=80")+inp("fmt","What kind of exam",x.fmt,"maxlength=300")+inp("note","Note for the class",x.note,"maxlength=300")+(x.warn?`<label class="row"><input type="checkbox" name="sure" id="f-sure" value="1" style="width:24px;height:24px"> Confirmed, remove the warning</label>`:""),go:v=>v.s&&v.e&&v.e<=v.s?"The end must be after the start.":save("exams",id,{...v,...(x.own||!x.id?{k:"add"}:{}),sure:!!v.sure||(!!data.exams[id]?.sure&&!x.warn)})}},
  dates:()=>({t:"Change school dates",b:`<p>In an exam session there are no classes.</p><div class="grid2">${Object.entries(dates()).map(([k,d])=>inp(k,DL[k],d,`type=date required min=${FIRST} max=${LAST}`)).join("")}</div>`,go:v=>Object.keys(DATES).some((k,i,l)=>i&&v[k]<v[l[i-1]])?"The dates must go from early to late.":save("settings","dates",v)}),
@@ -346,7 +356,7 @@ const forms={
  signup:()=>({t:"Make an account",ok:"Make my account",b:inp("email","Email","","type=email required autocomplete=username")+inp("password","New password, 8 letters or more","","type=password required minlength=8 autocomplete=new-password")+`<p class="sm mut">Use a password that you do not use anywhere else. We keep your email, your group and your choices. Nobody in the class can see them. To delete your account, ask your group leader.</p>`,
    go:v=>{enter(()=>signUp(v),e=>e?.done?"Almost done. Open the email we sent you, confirm your address, then sign in.":e?.code==="user_already_exists"?"This email already has an account. Sign in instead.":e?.code==="weak_password"?"This password is too easy. Choose a longer one.":e?.code==="email_address_not_authorized"?"New accounts are not open yet. You can use the site without one.":e?.status===429?"Too many new accounts right now. Try again later.":e?.status?"This did not work. Check your email address.":"No connection. Try again.");return"One moment…"}}),
  task:()=>({t:"Add a task",b:inp("title","What needs doing","","required maxlength=140")+inp("due","By","","type=date")+inp("note","Details","","maxlength=300"),go:v=>save("tasks","x"+newId(),{...v,done:false})}),
- news:()=>({t:"Post a notice",b:F("text","Notice",`<textarea id="f-text" name="text" required maxlength="1000" style="min-height:110px"></textarea>`)+`<div class="grid2">${sel("g","For",GR,"all")+inp("until","Show until",clamp(add(today(),7)),"type=date")}</div>`,go:v=>save("news","x"+newId(),v)}),
+ news:()=>({t:"Post a notice",b:F("text","Notice",`<textarea id="f-text" name="text" required maxlength="1000" style="min-height:110px"></textarea>`)+`<div class="grid2">${sel("g","For",GR(),"all")+inp("until","Show until",clamp(add(today(),7)),"type=date")}</div>`,go:v=>save("news","x"+newId(),v)}),
  roster:()=>{const old=Object.entries(data.roster).filter(([,r])=>r.g===grp());return{t:`Names in ${grp()}`,b:F("names","One name per line",`<textarea id="f-names" name="names">${esc(old.map(([,r])=>r.name).join("\n"))}</textarea>`)+`<p class="sm mut">Removing a name also hides that person's absences.</p>`,go:async v=>{const want=[...new Set(v.names.split("\n").map(s=>s.trim().slice(0,80)).filter(Boolean))];
    for(const[id,r]of old)if(!want.includes(r.name))await save("roster",id,null);
    for(const n of want)if(!old.some(([,r])=>r.name===n))await save("roster","x"+newId(),{name:n,g:grp()})}}}
@@ -378,7 +388,7 @@ const enter=(f,say)=>f().then(loadMe).then(()=>pull().catch(()=>{})).then(()=>{c
 /* ---------- calendar file ---------- */
 function utc(d,hm){const g=Date.parse(`${d}T${hm}:00Z`),p=roParts(new Date(g)),seen=Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`);return new Date(2*g-seen).toISOString().replace(/[-:]|\.\d+/g,"")}
 function ics(){
-  const T=s=>String(s).replace(/([\\;,])/g,"\\$1").replace(/\n/g,"\\n"),now=new Date().toISOString().replace(/[-:]|\.\d+/g,""),L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Year II schedule//EN","CALSCALE:GREGORIAN","X-WR-CALNAME:Year II "+grp()];
+  const T=s=>String(s).replace(/([\\;,])/g,"\\$1").replace(/\n/g,"\\n"),now=new Date().toISOString().replace(/[-:]|\.\d+/g,""),L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Year II schedule//EN","CALSCALE:GREGORIAN","X-WR-CALNAME:"+T(cls().short+" "+grp())];
   let n=0;
   for(let d=today();d<=LAST;d=add(d,1)){
     const l=items(d).filter(x=>!x.off);if(!l.length)continue;
@@ -396,7 +406,7 @@ function ics(){
   return[L.map(fold).join("\r\n")+"\r\n",n];
 }
 async function saveIcs(){
-  const[txt,n]=ics(),name=`year2-${grp()}.ics`;if(!n)return toast("There are no more classes or exams to save.");
+  const[txt,n]=ics(),name=`${home()?"year2":cls().id}-${grp().replace(/[^\w-]/g,"")}.ics`;if(!n)return toast("There are no more classes or exams to save.");
   if(!window.claude){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/calendar"}));a.download=name;a.click();V.saved=1;return render()}
   try{await dl.save({filename:name,data:txt});V.saved=1;render()}catch(e){if(e?.code!=="declined")toast("The file could not be saved here. Try from a browser on a computer.")}
 }
@@ -404,7 +414,7 @@ async function saveIcs(){
 /* ---------- wiring ---------- */
 const views={day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,leader:vLeader};
 function chrome(){
-  const pick=!V.grp||V.pick;$("grp").textContent=V.grp?`Group ${V.grp} (change)`:"";$("grp").hidden=pick;$("nav").hidden=pick;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
+  const pick=!groups().includes(V.grp)||V.pick;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").textContent=V.grp?`Group ${V.grp} (change)`:"";$("grp").hidden=pick;$("nav").hidden=pick;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
   for(const x of document.querySelectorAll("nav a"))x.hash==="#"+(V.view==="leader"?"guide":V.view)?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current");
   for(const k in views)$("v-"+k).hidden=pick||k!==V.view;return pick;
 }
@@ -417,18 +427,19 @@ document.addEventListener("focusout",e=>{if(e.target.id==="msgt"&&render.late){r
 function route(){const h=location.hash.slice(1);V.view=views[h]?h:"day";render();scrollTo(0,0)}
 addEventListener("hashchange",route);
 document.addEventListener("click",e=>{
-  const b=e.target.closest("[data-grp],[data-act],[data-form],[data-open],[data-place]");if(!b)return;const q=b.dataset,id=q.id;
-  if(q.grp){V.pick=0;pref("grp",q.grp);V.sess="";render();return scrollTo(0,0)}
+  const b=e.target.closest("[data-cls],[data-grp],[data-act],[data-form],[data-open],[data-place]");if(!b)return;const q=b.dataset,id=q.id;
+  if(q.cls){const same=q.cls===cls().id;V.cls=q.cls;mem.set("cls",q.cls);V.pick=1;if(!same){V.grp=null;V.sess="";edit=false;for(const c in data)data[c]={};pull().catch(()=>toast("Class changes could not be loaded. Try again."))}render();return scrollTo(0,0)}
+  if(q.grp){V.cls=cls().id;mem.set("cls",V.cls);V.pick=0;pref("grp",q.grp);V.sess="";render();return scrollTo(0,0)}
   if(q.open)return openItem(q.open,id,q.date);
   if(q.form)return openForm(q.form,{id,date:q.date});
   if(q.place){if($("dlg").open)close();const go=()=>{big.focus(q.place);$("bigmap").scrollIntoView({block:"center"})};if(V.view==="map")go();else{location.hash="map";setTimeout(go,80)}return}
   const t=today();
-  ({regrp(){V.pick=1;render()},jump(){$(id)?.scrollIntoView({behavior:"smooth"})},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
+  ({regrp(){V.pick=1;render()},reclass(){V.pick=2;render()},jump(){$(id)?.scrollIntoView({behavior:"smooth"})},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
     wk(){const m=V.week||thisWeek(),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.week=n;render()},wk0(){V.week=null;render()},
     hide(){pref("hide",[...new Set([...V.hide,id])]);close();render()},show(){pref("hide",V.hide.filter(x=>x!==id));render()},look(){pref("list",id?1:0);render()},
-    goneBase(){close();save("changes",id,{k:"gone"})},goneExam(){close();save("exams",id,EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){save("settings","off",{...data.settings.off,[id]:""})},
+    goneBase(){close();save("changes",id,{k:"gone"})},goneExam(){close();save("exams",id,files().EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){save("settings","off",{...data.settings.off,[id]:""})},
     flip(){save("settings","main",{...data.settings.main,flip:!data.settings.main?.flip});toast("Odd and even weeks swapped for everyone.")},
-    ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,TASKS.some(x=>x.id===id)?{gone:true}:null)},
+    ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,files().TASKS.some(x=>x.id===id)?{gone:true}:null)},
     cancel(){close();save("changes",id,{k:"cancel",note:""});toast("Cancelled for that day. Open it again to undo.")},restore(){close();save("changes",id,null)},drop(){close();save("changes",id,null)},
     async copy(){try{await navigator.clipboard.writeText($("msgt").value);toast("Message copied.")}catch{$("msgt").select();toast("Press Ctrl+C or hold to copy.")}},
     abs(){const d=V.att||clamp(t),l=classes(d).filter(x=>!x.off),c=l.find(x=>x.sid===V.sess)||l[0];if(!c)return;const k=`${d}_${grp()}_${c.sid}`,o=data.attendance[k]?.absent||[],n=o.includes(id)?o.filter(x=>x!==id):[...o,id];save("attendance",k,n.length?{date:d,title:c.title,absent:n}:null)}
