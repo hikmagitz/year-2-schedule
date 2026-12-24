@@ -128,8 +128,8 @@ async function site(){
 }
 
 /* ---------- schedule ---------- */
-const V={cls:mem.get("cls",""),view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),tab:"home",ag:"",aw:null,msg:null};
-const grp=()=>groups().includes(V.grp)?V.grp:groups()[0];
+const V={cls:mem.get("cls",""),view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),tab:"home",ag:"",wg:"",aw:null,msg:null};
+const grp=()=>edit&&V.view==="week"&&groups().includes(V.wg)?V.wg:groups().includes(V.grp)?V.grp:groups()[0];
 const TYPES=["Lecture","Seminar","Practical","Other"];
 const okT=t=>/^\d\d:\d\d$/.test(t||"")?t:"",place=k=>PLACES[k]?k:"";
 const text=(v,d="")=>String(v||d);
@@ -154,7 +154,7 @@ function classes(d,g=grp(),all){ // all: also the subjects this person has hidde
   for(const[id,c]of Object.entries(data.changes)){
     if(c.k!=="add"||!okT(c.s)||!okT(c.e)||(c.g!=="all"&&c.g!==g))continue;
     if(!(c.weekly?wd(c.date)===w&&d>=c.date&&d<=(c.until||c.date)&&st.k==="class":c.date===d))continue;
-    out.push(dayChange({sid:id,add:1,weekly:!!c.weekly,date:d,s:c.s,e:c.e,title:text(c.title,"Class"),type:text(c.type,"Other"),place:place(c.place),room:text(c.room),note:text(c.note),color:"#ffd9b8",prof:"",wk:"",g:[g]},data.changes[id+"."+d]));
+    out.push(dayChange({sid:id,add:1,weekly:!!c.weekly,date:d,s:c.s,e:c.e,title:text(c.title,"Class"),type:text(c.type,"Other"),place:place(c.place),room:text(c.room),note:text(c.note),color:"#ffd9b8",prof:"",wk:"",g:[c.g]},data.changes[id+"."+d]));
   }
   return out.sort((a,b)=>a.s.localeCompare(b.s));
 }
@@ -294,7 +294,7 @@ function smallTable(days){ // the whole week on one phone screen: days along the
 const thisWeek=()=>{const t=today();return monday(clamp(wd(t)%6?t:add(t,2)))};
 function vWeek(){
   const t=today(),m=V.week||thisWeek(),k=diff(thisWeek(),m)/7,n=weekNo(m),days=[0,1,2,3,4,5,6].map(i=>add(m,i)).filter((d,i)=>i<5||items(d).length);
-  const nav=phone.matches?`<div class="wkbar"><button class="btn" data-act="wk" data-n="-7">‹ Before</button><button class="btn" data-act="wk0" ${k?"":"disabled"}>This week</button><button class="btn" data-act="wk" data-n="7">After ›</button></div>`:`<div class="swap"><button class="btn" data-act="wk" data-n="-7">‹ Before</button>${k?`<button class="btn" data-act="wk0">This week</button>`:""}<button class="btn" data-act="wk" data-n="7">After ›</button></div>
+  const nav=phone.matches?`<div class="wkbar ${edit&&groups().length>1?"four":""}"><button class="btn" data-act="wk" data-n="-7">‹ Before</button><button class="btn" data-act="wk0" ${k?"":"disabled"}>This week</button><button class="btn" data-act="wk" data-n="7">After ›</button>${edit&&groups().length>1?`<select id="wg" aria-label="Group shown">${groups().map(g=>`<option ${g===grp()?"selected":""}>${esc(g)}</option>`).join("")}</select>`:""}</div>`:`${edit&&groups().length>1?`<div class="swap" role="group" aria-label="Group shown">${groups().map(g=>`<button class="btn" data-act="wgrp" data-id="${esc(g)}" aria-pressed="${g===grp()}">${esc(g)}</button>`).join("")}</div>`:""}<div class="swap"><button class="btn" data-act="wk" data-n="-7">‹ Before</button>${k?`<button class="btn" data-act="wk0">This week</button>`:""}<button class="btn" data-act="wk" data-n="7">After ›</button></div>
 <div class="swap" role="group" aria-label="How to show the week"><button class="btn" data-act="look" data-id="" aria-pressed="${!V.list}">Table</button><button class="btn" data-act="look" data-id="1" aria-pressed="${!!V.list}">List</button></div>`;
   $("v-week").innerHTML=`${phone.matches?`<div class="wkt"><h1>${k===0?"This week":k===1?"Next week":k===-1?"Last week":`Week of ${long(m).replace("Monday ","")}`}</h1><button class="btn" data-act="look" data-id="${V.list?"":1}">${V.list?"Table":"List"}</button></div>`:`<div><h1>${k===0?"This week":k===1?"Next week":k===-1?"Last week":`Week of ${long(m).replace("Monday ","")}`}</h1><p class="lead">${long(m).replace("Monday ","")} to ${long(add(m,6)).replace("Sunday ","")}</p></div>`}
 ${nav}${edit&&!phone.matches?`<p><b>Tap a class to change or cancel it.</b></p>`:""}${V.list?`<div class="week" style="--n:${days.length}">${days.map(d=>{const l=items(d),st=status(d);return `<div class="day"><h2>${WD[wd(d)]}<small>${d===t?"Today":+d.slice(8)+" "+MO[+d.slice(5,7)-1]}</small></h2>${l.length?dayList(l):`<p class="free">${st.k==="class"&&st.sem===2?"Not known yet. The new timetable is not out.":st.k==="off"?`No school. ${esc(st.n)}.`:st.k==="exam"?"Exam session, no classes.":"No school."}</p>`}</div>`}).join("")}</div>`:phone.matches?smallTable(days)+`<p class="sm mut">PA means practical. ${edit?"<b>Tap a class to change or cancel it.</b>":"Tap a class to see more."}</p>`:table(days)}
@@ -317,9 +317,10 @@ function vMap(){
   $("places").innerHTML=u.map(k=>{const p=PLACES[k],s=[...new Set(tt(grp()).filter(t=>t.place===k&&!V.hide.includes(t.subj)).map(t=>t.title))];
     return `<li><h2>${esc(p.n)}</h2><p>${esc(p.a)}</p>${s.length?`<p><b>You have here:</b> ${esc(s.join(", "))}</p>`:""}<div class="row">${go(k,1)}<button class="btn" data-place="${k}">Show on map</button></div></li>`}).join("");
 }
-function message(d,g){
-  const l=items(d,g).filter(x=>!x.off),c=items(d,g).filter(x=>x.off),ks=[...new Set(l.map(x=>x.place).filter(Boolean))];
-  return `${long(d)} (${g})\n\n`+(l.length?l.map(x=>`${time(x)}\n${x.title}${x.exam?"":", "+x.type.toLowerCase()}\n${where(x)}${x.wk==="some"?"\n(not every week, please check)":""}${x.note?"\nNote: "+x.note:""}`).join("\n\n"):`No classes. ${status(d).k==="class"?"":status(d).n+"."}`)+(c.length?"\n\nCancelled: "+c.map(x=>`${x.title} at ${x.s}`).join(", "):"")+(ks.length?"\n\n"+ks.map(k=>`${PLACES[k].n}: ${PLACES[k].a}\n${gmap(k)}`).join("\n"):"");
+function message(d,gs){ // one group, or several together: a class is listed once, with its groups when it is not for everyone
+  const all=[...merged(d,gs),...exams(1).filter(x=>x.date===d).map(x=>({...x,exam:1,title:x.title+" exam",type:"Exam"}))].sort((a,b)=>(a.s||"99").localeCompare(b.s||"99"));
+  const l=all.filter(x=>!x.off),c=all.filter(x=>x.off),ks=[...new Set(l.map(x=>x.place).filter(Boolean))],only=x=>x.gs&&x.gs.length<gs.length?`Only ${x.gs.join(", ")}`:"";
+  return `${long(d)} (${gs.length>1?"whole class":gs[0]})\n\n`+(l.length?l.map(x=>`${time(x)}\n${x.title}${x.exam?"":", "+x.type.toLowerCase()}${only(x)?`\n${only(x)}`:""}\n${where(x)}${x.wk==="some"?"\n(not every week, please check)":""}${x.note?"\nNote: "+x.note:""}`).join("\n\n"):`No classes. ${status(d).k==="class"?"":status(d).n+"."}`)+(c.length?"\n\nCancelled: "+c.map(x=>`${x.title} at ${x.s}${only(x)?` (${x.gs.join(", ")})`:""}`).join(", "):"")+(ks.length?"\n\n"+ks.map(k=>`${PLACES[k].n}: ${PLACES[k].a}\n${gmap(k)}`).join("\n"):"");
 }
 const allTasks=()=>[...files().TASKS.filter(t=>!data.tasks[t.id]?.gone).map(t=>({...t,done:!!data.tasks[t.id]?.done})),...Object.entries(data.tasks).filter(([,t])=>t.title).map(([id,t])=>({id,own:1,title:String(t.title),due:/^\d{4}-\d\d-\d\d$/.test(t.due)?t.due:"",note:String(t.note||""),done:!!t.done}))].sort((a,b)=>a.done-b.done||(a.due||"9").localeCompare(b.due||"9"));
 const DL={wb:"Winter break starts",back:"School starts again",ex1:"Winter exams start",ex1e:"Winter exams end",s2:"Semester 2 starts",ex2:"Summer exams start",ex2e:"Summer exams end"};
@@ -327,74 +328,83 @@ const dateLines=()=>Object.entries(dates()).map(([k,d])=>`${DL[k]}: <b>${long(d)
 /* ---------- attendance: one record for each class, lab or seminar of each group ---------- */
 const ICON={msg:"M4 5h16v11H9l-5 4zM8 9h8M8 12h5",bell:"M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",edit:"M4 20l1-5L16 4l4 4L9 19zM14 6l4 4",plus:"M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5",exam:"M5 3h10l4 4v14H5zM9 12h6M9 16h6",off:"M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19"};
 const icon=(n,c="")=>`<span class="ico ${c}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg></span>`;
-const attGrp=()=>groups().includes(V.ag)?V.ag:grp(),attId=(x,g)=>`${x.date}_${g}_${x.sid}`;
+const scope=()=>groups().includes(V.ag)?[V.ag]:groups(),attId=(x,g)=>`${x.date}_${g}_${x.sid}`; // the whole class, or one group
+const someGroups=gs=>gs.length<groups().length?gs.join(", "):"";
 const people=g=>Object.entries(data.roster).filter(([,r])=>r.g===g).map(([id,r])=>({id,name:text(r.name)})).sort((a,b)=>a.name.localeCompare(b.name));
 const taken=a=>!!a&&(!!a.done||a.absent?.length>0);
 const missing=(a,g)=>people(g).filter(p=>a?.absent?.includes(p.id));
 const sessions=(d,g)=>classes(d,g,1);
-const lastDay=g=>{const t=clamp(today());for(let i=0,d=t;i<60&&d>=FIRST;i++,d=add(d,-1))if(sessions(d,g).some(x=>!x.off))return d;return t};
-const attWeek=()=>V.aw||monday(lastDay(attGrp()));
-const untaken=g=>{const t=today(),l=[];for(let i=6;i>=0;i--)l.push(...sessions(add(t,-i),g).filter(x=>!x.off&&!taken(data.attendance[attId(x,g)])));return l};
-const sesRow=(x,g)=>{
-  const a=data.attendance[attId(x,g)],n=missing(a,g).length,late=x.date>today();
-  const[c,t]=x.off?["","Cancelled"]:late?["","Not yet"]:!taken(a)?["do","Take"]:n?["some",`${n} absent`]:["ok","All here"];
-  return `<button class="ses" ${x.off||late?"disabled":""} style="${x.color?`--c:${x.color}`:""}" data-act="att" data-id="${esc(x.sid)}" data-date="${x.date}" data-g="${esc(g)}" id="s-${esc(attId(x,g))}"><time>${x.s}</time><span><b class="${x.off?"off":""}">${esc(x.title)}</b><span>${esc([x.type,x.room||(x.place?PLACES[x.place].sh:"")].filter(Boolean).join(", "))}</span></span><i class="tag ${c}" style="font-style:normal">${t}</i></button>`};
+const merged=(d,gs)=>{const m=new Map();for(const g of gs)for(const x of sessions(d,g))m.has(x.sid)?m.get(x.sid).gs.push(g):m.set(x.sid,{...x,gs:[g]});return[...m.values()].sort((a,b)=>a.s.localeCompare(b.s))};
+const schoolDay=(d,gs)=>merged(d,gs).some(x=>!x.off)||exams(1).some(x=>x.date===d);
+const nextFor=(d,gs)=>{for(let i=0;i<120;i++,d=add(d,1))if(schoolDay(d,gs))return d;return null};
+const lastDay=gs=>{const t=clamp(today());for(let i=0,d=t;i<60&&d>=FIRST;i++,d=add(d,-1))if(merged(d,gs).some(x=>!x.off))return d;return t};
+const attWeek=()=>V.aw||monday(lastDay(scope()));
+const progress=x=>{const named=x.gs.filter(g=>people(g).length),need=named.length?named:x.gs,done=need.filter(g=>taken(data.attendance[attId(x,g)]));return{need,done,n:done.reduce((n,g)=>n+missing(data.attendance[attId(x,g)],g).length,0)}};
+const untaken=gs=>{const t=today(),l=[];for(let i=6;i>=0;i--)l.push(...merged(add(t,-i),gs).filter(x=>{const p=progress(x);return!x.off&&p.done.length<p.need.length}));return l};
+const sesRow=x=>{
+  const p=progress(x),late=x.date>today(),g=someGroups(x.gs);
+  const[c,t]=x.off?["","Cancelled"]:late?["","Not yet"]:!p.done.length?["do","Take"]:p.done.length<p.need.length?["do",`${p.done.length} of ${p.need.length} groups`]:p.n?["some",`${p.n} absent`]:["ok","All here"];
+  return `<button class="ses" ${x.off||late?"disabled":""} style="${x.color?`--c:${x.color}`:""}" data-act="att" data-id="${esc(x.sid)}" data-date="${x.date}" data-g="${esc(x.gs.join("|"))}" id="s-${esc(x.date+"_"+x.sid)}"><time>${x.s}</time><span><b class="${x.off?"off":""}">${esc(x.title)}</b><span>${esc([x.type,x.room||(x.place?PLACES[x.place].sh:"")].filter(Boolean).join(", "))}</span>${g&&scope().length>1?`<span>Only ${esc(g)}</span>`:""}</span><i class="tag ${c}" style="font-style:normal">${t}</i></button>`};
 
 let sheet=null;
-function openAtt(sid,date,g){
-  const x=sessions(date,g).find(c=>c.sid===sid),l=people(g);if(!x||!edit)return;
-  if(!l.length){openForm("roster",{g,sid,date});$("ferr").insertAdjacentHTML("beforebegin",`<p><b>Add the names of ${esc(g)} first.</b> You only do this once.</p>`);return}
-  const id=attId(x,g),a=data.attendance[id],before=sessions(date,g).filter(c=>c.s<x.s&&taken(data.attendance[attId(c,g)])).pop();
-  sheet={id,x,g,absent:new Set(missing(a,g).map(p=>p.id)),prev:before?missing(data.attendance[attId(before,g)],g).map(p=>p.id):[]};dlg=null;
-  $("dlg").innerHTML=`<h2 id="dlgt">${esc(x.title)}</h2><p>${esc(x.type)}, group ${esc(g)}<br><b>${short(date)}, ${esc(time(x))}</b></p><p>Everyone is here until you tap a name.</p>
-${sheet.prev.length&&!taken(a)?`<button class="btn" data-act="same">Same absent as in ${esc(before.title)} (${sheet.prev.length})</button>`:""}
-<div class="who">${l.map(p=>`<button data-act="mark" data-id="${esc(p.id)}" aria-pressed="${sheet.absent.has(p.id)}">${esc(p.name)}</button>`).join("")}</div>
-<div class="row"><button class="btn" data-form="roster" data-g="${esc(g)}">Edit names</button>${taken(a)?`<button class="btn" data-act="unatt">Clear this attendance</button>`:""}</div>
+function openAtt(sid,date,gs,keep){
+  const x=merged(date,gs).find(c=>c.sid===sid);if(!x||!edit)return;gs=x.gs;
+  const named=gs.filter(g=>people(g).length),all=named.flatMap(people);
+  if(!named.length){openForm("roster",{g:gs[0],sid,date,gs});$("ferr").insertAdjacentHTML("beforebegin",`<p><b>Add the names of ${esc(gs[0])} first.</b> You only do this once.</p>`);return}
+  const rec=g=>data.attendance[attId(x,g)],any=named.some(g=>taken(rec(g))),from=`data-sid="${esc(sid)}" data-date="${date}" data-gs="${esc(gs.join("|"))}"`;
+  const prev=named.flatMap(g=>{const b=sessions(date,g).filter(c=>c.s<x.s&&taken(data.attendance[attId(c,g)])).pop();return b?missing(data.attendance[attId(b,g)],g).map(p=>p.id):[]});
+  sheet={x,named,prev,absent:new Set(all.map(p=>p.id).filter(id=>keep?keep.includes(id):named.some(g=>rec(g)?.absent?.includes(id))))};dlg=null;
+  $("dlg").innerHTML=`<h2 id="dlgt">${esc(x.title)}</h2><p>${esc(x.type)}, ${gs.length>1&&!someGroups(gs)?"whole class":`group${gs.length>1?"s":""} ${esc(gs.join(", "))}`}<br><b>${short(date)}, ${esc(time(x))}</b></p><p>Everyone is here until you tap a name.</p>
+${prev.length&&!any?`<button class="btn" data-act="same">Same absent as the class before (${prev.length})</button>`:""}${all.length>25?`<input id="find" type="search" placeholder="Find a name" aria-label="Find a name" autocomplete="off">`:""}
+${gs.map(g=>`<div class="wg"><div class="head">${gs.length>1?`<h3>${esc(g)}</h3>`:"<span></span>"}<button class="btn small" data-form="roster" data-g="${esc(g)}" ${from}>${people(g).length?"Edit names":"Add names"}</button></div><div class="who">${people(g).map(p=>`<button data-act="mark" data-id="${esc(p.id)}" aria-pressed="${sheet.absent.has(p.id)}">${esc(p.name)}</button>`).join("")}</div></div>`).join("")}
+${any?`<button class="btn" data-act="unatt">Clear this attendance</button>`:""}
 <div class="foot"><p class="warn" id="ferr" style="width:100%" hidden></p><button class="btn main" id="satt" data-act="saveatt"></button><button class="btn" data-act="close">Close</button></div>`;
   sheetFoot();if(!$("dlg").open)$("dlg").showModal();$("dlg").scrollTop=0;
 }
 function sheetFoot(){const n=sheet.absent.size;$("satt").textContent=n?`Save, ${n} absent`:"Save, everyone is here"}
 async function saveAtt(clear){
   const s=sheet,x=s.x,b=$("satt");b.disabled=true;b.textContent="Saving…";
-  const ok=await save("attendance",s.id,clear?null:{date:x.date,title:x.title,type:x.type,s:x.s,g:s.g,absent:[...s.absent],done:true});
+  const ok=(await Promise.all(s.named.map(g=>save("attendance",attId(x,g),clear?null:{date:x.date,title:x.title,type:x.type,s:x.s,g,absent:people(g).map(p=>p.id).filter(id=>s.absent.has(id)),done:true})))).every(Boolean);
   if(sheet!==s||!$("dlg").open)return;
-  if(ok){close();toast(clear?"Attendance cleared.":"Attendance saved.");$("s-"+s.id)?.focus({preventScroll:true})}
+  if(ok){close();toast(clear?"Attendance cleared.":"Attendance saved.");$("s-"+x.date+"_"+x.sid)?.focus({preventScroll:true})}
   else{b.disabled=false;sheetFoot();$("ferr").textContent="Not saved yet. Check your connection and tap Save again.";$("ferr").hidden=false}
 }
 function students(g){ // absences of the current semester, and how close each person is to the 70% rule for practicals
   const t=dates(),two=today()>=t.s2,from=two?t.s2:FIRST,to=add(two?t.ex2:t.ex1,-1),plan={},key=x=>x.title+"|"+x.type;
   for(let d=from;d<=to;d=add(d,1))for(const x of sessions(d,g))if(!x.off&&x.type==="Practical")plan[key(x)]=(plan[key(x)]||0)+1;
   const recs=Object.entries(data.attendance).filter(([id,a])=>id.startsWith(`${a.date}_${g}_`)&&a.date>=from&&a.date<=to&&taken(a)).map(([id,a])=>{const sid=id.slice(`${a.date}_${g}_`.length);return{...a,title:text(a.title),type:text(a.type,files().TT.find(c=>c.sid===sid)?.type),off:data.changes[sid+"."+a.date]?.k==="cancel"}}).filter(a=>!a.off).sort((a,b)=>b.date.localeCompare(a.date));
-  return{n:recs.length,list:people(g).map(p=>{
+  return{recs:recs.map(a=>a.date+a.s+a.title),list:people(g).map(p=>{
     const m=recs.filter(a=>a.absent?.includes(p.id)),by={};for(const a of m)if(plan[key(a)])by[key(a)]=(by[key(a)]||0)+1;
     const lim=home()?Object.entries(by).map(([k,n])=>({name:k.split("|")[0],n,left:Math.floor(plan[k]*.3)-n})).sort((a,b)=>a.left-b.left):[];
-    return{...p,m,lim}}).sort((a,b)=>(a.lim[0]?.left??99)-(b.lim[0]?.left??99)||b.m.length-a.m.length)};
+    return{...p,g,m,lim}})};
 }
 
 /* ---------- leader dashboard ---------- */
 const taskRow=x=>`<div class="task ${x.done?"done":""}"><input type="checkbox" id="t-${esc(x.id)}" data-task="${esc(x.id)}" ${x.done?"checked":""}><label for="t-${esc(x.id)}"><b>${esc(x.title)}</b>${x.note?`<br><span class="mut">${esc(x.note)}</span>`:""}</label><div class="end ${!x.done&&x.due&&x.due<=add(today(),3)?"warn":"mut"}">${x.due?short(x.due):""}${V.tab==="todo"?` <button class="btn" data-act="untask" data-id="${esc(x.id)}">Delete</button>`:""}</div></div>`;
-function msgBox(){
-  const t=today(),d=V.msg||nextDay(add(t,1))||clamp(add(t,1)),txt=message(d,grp());
-  return `<div class="box" id="msgbox"><h2>Message for the group chat</h2><div class="row"><label for="msgd">Day</label><input type="date" id="msgd" class="fit" value="${d}" min="${FIRST}" max="${LAST}"></div><textarea id="msgt" aria-label="Message text">${esc(txt)}</textarea><div class="row"><button class="btn main" data-act="copy">Copy message</button><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Open in WhatsApp</a></div></div>`;
+const leaderName=()=>text(data.roster.leader?.name);
+function msgBox(gs){
+  const t=today(),d=V.msg||nextFor(add(t,1),gs)||clamp(add(t,1)),txt=message(d,gs);
+  return `<div class="box" id="msgbox"><h2>Message for ${gs.length>1?"the whole class":esc(gs[0])}</h2><div class="row"><label for="msgd">Day</label><input type="date" id="msgd" class="fit" value="${d}" min="${FIRST}" max="${LAST}"></div><textarea id="msgt" aria-label="Message text">${esc(txt)}</textarea><div class="row"><button class="btn main" data-act="copy">Copy message</button><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Open in WhatsApp</a></div></div>`;
 }
 const leaderTabs={
   home(open){
-    const t=today(),g=grp(),l=sessions(t,g),miss=untaken(g).filter(x=>x.date<t).length,nx=nextDay(add(t,1));
-    return `<div class="two home"><div class="box"><h2>Today's classes</h2><p class="mut">${long(t)}, group ${esc(g)}${l.length?". Tap a class to take attendance.":""}</p>${l.length?`<div>${l.map(x=>sesRow(x,g)).join("")}</div>`:`<p>No classes today.${nx?` The next school day is ${long(nx)}.`:""}</p>`}${miss?`<p><b>${miss} class${miss>1?"es":""}</b> from the last 7 days still need${miss>1?"":"s"} attendance.</p>`:""}<button class="btn ${miss?"main":""}" data-act="tab" data-id="att">Open attendance</button></div><div class="acts"><button class="act" data-form="news">${icon("bell","a")}Post a notice</button><a class="act" href="#week">${icon("edit")}Change or cancel a class</a><button class="act" data-form="add" data-date="${clamp(add(t,1))}">${icon("plus","t")}Add a class</button><button class="act" data-form="exam">${icon("exam","s")}Add an exam</button><button class="act" data-form="off">${icon("off","a")}Add a day off</button><button class="act" data-act="tab" data-id="settings">${icon("edit")}School dates and names</button></div>${msgBox()}</div>
+    const t=today(),gs=scope(),one=gs.length<groups().length?` data-g="${esc(gs[0])}"`:"",l=merged(t,gs),miss=untaken(gs).filter(x=>x.date<t).length,nx=nextFor(add(t,1),gs),notes=Object.entries(data.news).filter(([,n])=>(n.g==="all"||gs.includes(n.g))&&(!n.until||n.until>=t));
+    return `<div class="two home"><div class="box"><h2>Today's classes</h2><p class="mut">${long(t)}, ${gs.length>1?"whole class":esc(gs[0])}${l.length?". Tap a class to take attendance.":""}</p>${l.length?`<div>${l.map(sesRow).join("")}</div>`:`<p>No classes today.${nx?` The next school day is ${long(nx)}.`:""}</p>`}${miss?`<p><b>${miss} class${miss>1?"es":""}</b> from the last 7 days still need${miss>1?"":"s"} attendance.</p>`:""}<button class="btn ${miss?"main":""}" data-act="tab" data-id="att">Open attendance</button></div><div class="acts"><button class="act" data-form="news"${one}>${icon("bell","a")}Post a notice</button><a class="act" href="#week"${one}>${icon("edit")}Change or cancel a class</a><button class="act" data-form="add"${one} data-date="${clamp(add(t,1))}">${icon("plus","t")}Add a class</button><button class="act" data-form="exam">${icon("exam","s")}Add an exam</button><button class="act" data-form="off">${icon("off","a")}Add a day off</button><button class="act" data-act="tab" data-id="settings">${icon("edit")}School dates and names</button></div>${msgBox(gs)}</div>
+${notes.length?`<div class="box"><h2>Notices showing now</h2><ul class="plain">${notes.map(([id,n])=>`<li class="head"><span><b>${n.g==="all"?"Whole class":esc(n.g)}:</b> ${esc(n.text)}</span><button class="btn small" data-act="unnews" data-id="${esc(id)}">Remove</button></li>`).join("")}</ul></div>`:""}
 <div class="box"><div class="head"><h2>Next things to do</h2><button class="btn" data-act="tab" data-id="todo">See all (${open.length})</button></div>${open.length?`<div>${open.slice(0,3).map(taskRow).join("")}</div>`:"<p>Everything is done.</p>"}</div>`;
   },
   att(){
-    const g=attGrp(),m=attWeek(),now=monday(lastDay(g)),k=people(g).length,days=[0,1,2,3,4,5,6].map(i=>add(m,i)).map(d=>[d,sessions(d,g)]).filter(x=>x[1].length),st=k?students(g):null;
-    return `${groups().length>1?`<div class="swap" role="group" aria-label="Group">${groups().map(x=>`<button class="btn" data-act="agrp" data-id="${esc(x)}" aria-pressed="${x===g}">${esc(x)}</button>`).join("")}</div>`:""}
-${k?`<p class="lead">Tap a class, then tap who is absent.</p>`:`<div class="note"><h2>Add the names of ${esc(g)} first</h2><p>Paste them once, one name per line. Then you mark who is absent with one tap.</p><button class="btn main" data-form="roster" data-g="${esc(g)}">Add names</button></div>`}
+    const gs=scope(),many=gs.length>1,m=attWeek(),now=monday(lastDay(gs)),named=gs.filter(g=>people(g).length),none=gs.filter(g=>!people(g).length),days=[0,1,2,3,4,5,6].map(i=>add(m,i)).map(d=>[d,merged(d,gs)]).filter(x=>x[1].length);
+    const all=named.map(students),st={n:new Set(all.flatMap(x=>x.recs)).size,list:all.flatMap(x=>x.list).sort((a,b)=>(a.lim[0]?.left??99)-(b.lim[0]?.left??99)||b.m.length-a.m.length||a.name.localeCompare(b.name))};
+    return `${named.length?`<p class="lead">Tap a class, then tap who is absent.</p>`:""}${none.length?`<div class="note"><h2>${named.length?"Some groups have no names yet":"Add the names first"}</h2><p>Paste them once, one name per line. Then you mark who is absent with one tap.</p><div class="row">${none.map(g=>`<button class="btn main" data-form="roster" data-g="${esc(g)}">Add names of ${esc(g)}</button>`).join("")}</div></div>`:""}
 <div class="head"><h2>${long(m).replace("Monday ","")} to ${long(add(m,6)).replace("Sunday ","")}</h2><div class="swap"><button class="btn" data-act="aweek" data-n="-7">‹ Before</button>${m!==now?`<button class="btn" data-act="aweek0">Latest</button>`:""}<button class="btn" data-act="aweek" data-n="7">After ›</button></div></div>
-${days.length?`<div class="days">${days.map(([d,l])=>`<div class="box"><h3>${WD[wd(d)]}<small>${+d.slice(8)} ${MO[+d.slice(5,7)-1]}</small></h3><div>${l.map(x=>sesRow(x,g)).join("")}</div></div>`).join("")}</div>`:`<p class="free">No classes this week. ${esc(status(m).n)}.</p>`}
-${st?`<div class="box"><div class="head"><h2>Students in ${esc(g)} (${k})</h2><button class="btn" data-form="roster" data-g="${esc(g)}">Edit names</button></div><p class="mut">${st.n?`From ${st.n} class${st.n>1?"es":""} with attendance this semester.`:"No attendance taken yet this semester."}${home()?" Students need 70% of the practicals. The limit is counted from the timetable.":""}</p><div class="stu">${st.list.map(p=>{const w=p.lim[0],n=p.m.length,[c,t]=w&&w.left<0?["bad","Over the limit"]:w&&w.left===0?["bad","At the limit"]:n?["some",`${n} missed`]:["ok",st.n?"None missed":"No data"];
-      return n?`<details id="dt-p-${esc(p.id)}"><summary>${esc(p.name)}<i class="tag ${c}" style="font-style:normal">${t}</i></summary>${p.lim.map(l=>`<p class="${l.left<=0?"warn":""}">${esc(l.name)} practicals: ${l.n} missed, ${l.left<0?"over the 30% limit":l.left?`can miss ${l.left} more`:"cannot miss any more"}.</p>`).join("")}<ul style="margin-top:12px">${p.m.map(a=>`<li>${short(a.date)}, ${esc(a.title)}${a.type?`, ${esc(a.type.toLowerCase())}`:""}</li>`).join("")}</ul></details>`:`<div class="head" style="padding:6px 20px"><span>${esc(p.name)}</span><i class="tag ${st.n?c:""}" style="font-style:normal">${t}</i></div>`}).join("")}</div></div>`:""}<p class="sm mut">Only group leaders can see names and absences.</p>`;
+${days.length?`<div class="days">${days.map(([d,l])=>`<div class="box"><h3>${WD[wd(d)]}<small>${+d.slice(8)} ${MO[+d.slice(5,7)-1]}</small></h3><div>${l.map(sesRow).join("")}</div></div>`).join("")}</div>`:`<p class="free">No classes this week. ${esc(status(m).n)}.</p>`}
+${named.length?`<div class="box"><div class="head"><h2>Students${many?"":` in ${esc(gs[0])}`} (${st.list.length})</h2>${many?"":`<button class="btn" data-form="roster" data-g="${esc(gs[0])}">Edit names</button>`}</div><p class="mut">${st.n?`From ${st.n} class${st.n>1?"es":""} with attendance this semester.`:"No attendance taken yet this semester."}${home()?" Students need 70% of the practicals. The limit is counted from the timetable.":""}</p><div class="stu">${st.list.map(p=>{const w=p.lim[0],n=p.m.length,[c,t]=w&&w.left<0?["bad","Over the limit"]:w&&w.left===0?["bad","At the limit"]:n?["some",`${n} missed`]:["ok",st.n?"None missed":"No data"];
+      return n?`<details id="dt-p-${esc(p.id)}"><summary><span>${esc(p.name)}${many?` <span class="mut sm">${esc(p.g)}</span>`:""}</span><i class="tag ${c}" style="font-style:normal">${t}</i></summary>${p.lim.map(l=>`<p class="${l.left<=0?"warn":""}">${esc(l.name)} practicals: ${l.n} missed, ${l.left<0?"over the 30% limit":l.left?`can miss ${l.left} more`:"cannot miss any more"}.</p>`).join("")}<ul style="margin-top:12px">${p.m.map(a=>`<li>${short(a.date)}, ${esc(a.title)}${a.type?`, ${esc(a.type.toLowerCase())}`:""}</li>`).join("")}</ul></details>`:`<div class="head" style="padding:6px 20px"><span>${esc(p.name)}${many?` <span class="mut sm">${esc(p.g)}</span>`:""}</span><i class="tag ${st.n?c:""}" style="font-style:normal">${t}</i></div>`}).join("")}</div></div>`:""}<p class="sm mut">Only group leaders can see names and absences.</p>`;
   },
   todo(open,tl){
     return `<div class="box"><div class="head"><h2>${open.length} left to do</h2><button class="btn main" data-form="task">Add to the list</button></div><div>${tl.map(taskRow).join("")}</div></div>
-<div class="two"><div class="box"><h2>Every week</h2><ul class="plain">${["Each evening: send tomorrow's message to the group chat.",home()?"Monday: look for a new revision of the timetable on the <a href='"+SRC.page+"' target='_blank' rel='noopener'>faculty page</a>.":"Monday: look for a new timetable from your faculty.","After each class: take attendance, so nobody drops under 70% without knowing.","If someone was ill: remind them that the medical certificate is due within 3 working days.","When a professor changes a room or hour: change it here first, then post it."].map(x=>`<li>${x}</li>`).join("")}</ul></div>
+<div class="two"><div class="box"><h2>Every week</h2><ul class="plain">${["Each evening: send tomorrow's message to the class.",home()?"Monday: look for a new revision of the timetable on the <a href='"+SRC.page+"' target='_blank' rel='noopener'>faculty page</a>.":"Monday: look for a new timetable from your faculty.","After each class: take attendance, so nobody drops under 70% without knowing.","If someone was ill: remind them that the medical certificate is due within 3 working days.","When a professor changes a room or hour: change it here first, then post it."].map(x=>`<li>${x}</li>`).join("")}</ul></div>
 ${home()?`<div class="box"><h2>Faculty secretariat</h2><p>Monday 12:00 to 14:00<br>Wednesday 10:00 to 12:00<br>Thursday 12:00 to 14:00<br>Strada Gheorghe Petrașcu 67A<br><a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a><br><a href="tel:+40213161646">+40 21 316 16 46</a></p><p class="sm mut">Rules quoted here: <a href="${SRC.ects}" target="_blank" rel="noopener">university regulation on student activity</a>, 2023 version.</p></div>`:""}</div>`;
   },
   settings(){
@@ -405,9 +415,9 @@ ${home()?`<div class="box"><h2>Faculty secretariat</h2><p>Monday 12:00 to 14:00<
 ${mode==="site"?`<div class="box"><h2>Your account</h2><p>Signed in as <b>${esc(auth?.m||"")}</b>.</p><button class="btn" data-act="signout">Sign out</button></div>`:""}</div>`;
   }};
 function vLeader(){
-  if(!edit){$("v-leader").innerHTML=`<h1>Group leader</h1><p class="lead">This page is for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn main" data-form="signin">Sign in</button>`:""}<div style="max-width:640px">${msgBox()}</div>`;return}
-  const tl=allTasks(),open=tl.filter(x=>!x.done),n=untaken(grp()).length,tab=leaderTabs[V.tab]?V.tab:"home";
-  $("v-leader").innerHTML=`<div class="head"><h1>Leader dashboard</h1></div><div class="tabs" role="group" aria-label="Dashboard">${[["home","Overview"],["att","Attendance",n],["todo","To do",open.length],["settings","Settings"]].map(([k,l,c])=>`<button data-act="tab" data-id="${k}" id="tab-${k}" aria-pressed="${k===tab}">${l}${c&&!phone.matches?`<i>${c}</i>`:""}</button>`).join("")}</div>${leaderTabs[tab](open,tl)}`;
+  if(!edit){$("v-leader").innerHTML=`<h1>Group leader</h1><p class="lead">This page is for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn main" data-form="signin">Sign in</button>`:""}<div style="max-width:640px">${msgBox([grp()])}</div>`;return}
+  const tl=allTasks(),open=tl.filter(x=>!x.done),n=untaken(scope()).length,tab=leaderTabs[V.tab]?V.tab:"home";
+  $("v-leader").innerHTML=`<div><h1>Leader dashboard</h1><p class="lead who1">${leaderName()?`<b>${esc(leaderName())}</b>, leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Change</button>`:`Leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Add your name</button>`}</p></div><div class="tabs" role="group" aria-label="Dashboard">${[["home","Overview"],["att","Attendance",n],["todo","To do",open.length],["settings","Settings"]].map(([k,l,c])=>`<button data-act="tab" data-id="${k}" id="tab-${k}" aria-pressed="${k===tab}">${l}${c&&!phone.matches?`<i>${c}</i>`:""}</button>`).join("")}</div>${(tab==="home"||tab==="att")&&groups().length>1?`<div class="swap" role="group" aria-label="Who">${[["","Whole class"],...groups().map(g=>[g,g])].map(([k,l])=>`<button class="btn" data-act="agrp" data-id="${esc(k)}" aria-pressed="${k===(groups().includes(V.ag)?V.ag:"")}">${esc(l)}</button>`).join("")}</div>`:""}${leaderTabs[tab](open,tl)}`;
 }
 
 const account=()=>mode!=="site"?"":`<div class="note" id="account"><h2>Your account</h2>${auth?`<p>You are signed in as <b>${esc(auth.m||"")}</b>. Your group and choices are saved for all your devices.</p><button class="btn" data-act="signout">Sign out</button>`:`<p>You do not need one. With an account, your group and your choices are the same on your phone and your computer.</p><div class="row"><button class="btn main" data-form="signup">Make an account</button><button class="btn" data-form="signin">Sign in</button>${gBtn()}</div>`}</div>`;
@@ -433,13 +443,14 @@ ${account()}<p><a class="btn" href="#leader">${edit?"Open the leader dashboard":
 const F=(id,l,h)=>`<label class="f" for="f-${id}">${l}${h}</label>`,inp=(id,l,v="",a="")=>F(id,l,`<input id="f-${id}" name="${id}" value="${esc(v)}" ${a}>`);
 const sel=(id,l,o,v)=>F(id,l,`<select id="f-${id}" name="${id}">${o.map(([k,n])=>`<option value="${esc(k)}" ${k===v?"selected":""}>${esc(n)}</option>`).join("")}</select>`);
 const PL=[["","Not given"],...Object.entries(PLACES).map(([k,p])=>[k,p.n])],GR=()=>[["all","Everyone"],...groups().map(g=>[g,g])];
+const affects=x=>`<p>This changes it for ${groups().every(g=>x.g.includes(g)||x.g.includes("all"))?"the whole class":esc(x.g.join(", "))}.</p>`;
 const forms={
- add:a=>({t:"Add a class",b:inp("title","Name","","required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(x=>[x,x]),"Lecture")+sel("g","Group",GR(),grp())+inp("date","Date",a.date||today(),`type=date required min=${FIRST} max=${LAST}`)+sel("weekly","Repeats",[["","Only that day"],["1","Every week"]],"")+inp("s","Starts","10:00","type=time required")+inp("e","Ends","12:00","type=time required")+sel("place","Place",PL,"ior")+inp("room","Room","","maxlength=80")}</div>`+inp("until","If weekly, last date","2027-05-23",`type=date min=${FIRST} max=${LAST}`)+inp("note","Note","","maxlength=300"),
+ add:a=>({t:"Add a class",b:inp("title","Name","","required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(x=>[x,x]),"Lecture")+sel("g","For",GR(),a.g||(V.view==="week"?grp():"all"))+inp("date","Date",a.date||today(),`type=date required min=${FIRST} max=${LAST}`)+sel("weekly","Repeats",[["","Only that day"],["1","Every week"]],"")+inp("s","Starts","10:00","type=time required")+inp("e","Ends","12:00","type=time required")+sel("place","Place",PL,"ior")+inp("room","Room","","maxlength=80")}</div>`+inp("until","If weekly, last date","2027-05-23",`type=date min=${FIRST} max=${LAST}`)+inp("note","Note","","maxlength=300"),
    go:v=>v.e<=v.s?"The end must be after the start.":save("changes","x"+newId(),{...v,weekly:!!v.weekly,k:"add"})}),
- edit:a=>{const x=classes(a.date).find(c=>c.sid===a.id);return x&&{t:`Change ${x.title}, only on ${short(a.date)}`,b:inp("title","Name",x.title,"required maxlength=80")+`<div class="grid2">${inp("s","Starts",x.s,"type=time required")+inp("e","Ends",x.e,"type=time required")+sel("place","Place",PL,x.place)+inp("room","Room",x.room,"maxlength=80")}</div>`+inp("note","Note for the class",x.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id+"."+a.date,{...v,k:"edit"})}},
+ edit:a=>{const x=classes(a.date).find(c=>c.sid===a.id);return x&&{t:`Change ${x.title}, only on ${short(a.date)}`,b:affects(x)+inp("title","Name",x.title,"required maxlength=80")+`<div class="grid2">${inp("s","Starts",x.s,"type=time required")+inp("e","Ends",x.e,"type=time required")+sel("place","Place",PL,x.place)+inp("room","Room",x.room,"maxlength=80")}</div>`+inp("note","Note for the class",x.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id+"."+a.date,{...v,k:"edit"})}},
  base:a=>{const own=data.changes[a.id]?.k==="add"&&data.changes[a.id];
    if(own)return{t:`Change ${text(own.title)}`,b:inp("title","Name",own.title,"required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(x=>[x,x]),own.type)+sel("g","Group",GR(),own.g)+inp("date",own.weekly?"First date":"Date",own.date,`type=date required min=${FIRST} max=${LAST}`)+(own.weekly?inp("until","Last date",own.until,`type=date min=${FIRST} max=${LAST}`):"")+inp("s","Starts",own.s,"type=time required")+inp("e","Ends",own.e,"type=time required")+sel("place","Place",PL,own.place)+inp("room","Room",own.room,"maxlength=80")}</div>`+inp("note","Note",own.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id,{...own,...v})};
-   const x=tt(grp()).find(c=>c.sid===a.id);return x&&{t:`Change ${x.title}, every week`,b:`<p>This changes it for ${x.g.join(", ")}.</p>`+inp("title","Name",x.title,"required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(k=>[k,k]),x.type)+sel("wd","Day",[1,2,3,4,5,6].map(k=>[String(k),WD[k]]),String(x.wd))+inp("s","Starts",x.s,"type=time required")+inp("e","Ends",x.e,"type=time required")+sel("place","Place",PL,x.place)+inp("room","Room",x.room,"maxlength=80")}</div>`+sel("wk","Which weeks",[["","Every week"],["odd","Odd weeks"],["even","Even weeks"],["some","Not every week"]],x.wk.replace("?",""))+inp("note","Note for the class",x.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id,{...v,k:"base"})}},
+   const x=tt(grp()).find(c=>c.sid===a.id);return x&&{t:`Change ${x.title}, every week`,b:affects(x)+inp("title","Name",x.title,"required maxlength=80")+`<div class="grid2">${sel("type","Type",TYPES.map(k=>[k,k]),x.type)+sel("wd","Day",[1,2,3,4,5,6].map(k=>[String(k),WD[k]]),String(x.wd))+inp("s","Starts",x.s,"type=time required")+inp("e","Ends",x.e,"type=time required")+sel("place","Place",PL,x.place)+inp("room","Room",x.room,"maxlength=80")}</div>`+sel("wk","Which weeks",[["","Every week"],["odd","Odd weeks"],["even","Even weeks"],["some","Not every week"]],x.wk.replace("?",""))+inp("note","Note for the class",x.note,"maxlength=300"),go:v=>v.e<=v.s?"The end must be after the start.":save("changes",a.id,{...v,k:"base"})}},
  exam:a=>{const x=exams(1).find(c=>c.id===a.id)||{title:"",date:"",s:"",e:"",place:"ior",room:"",fmt:""},id=x.id||"x"+newId();return{t:x.id?`Change ${x.title} exam`:"Add an exam",b:inp("title","Subject",x.title,"required maxlength=80")+`<div class="grid2">${inp("date","Date",x.date,`type=date required min=${FIRST} max=${LAST}`)+sel("place","Place",PL,x.place)+inp("s","Starts",x.s,"type=time")+inp("e","Ends",x.e,"type=time")}</div>`+inp("room","Room",x.room,"maxlength=80")+inp("fmt","What kind of exam",x.fmt,"maxlength=300")+inp("note","Note for the class",x.note,"maxlength=300")+(x.warn?`<label class="row"><input type="checkbox" name="sure" id="f-sure" value="1" style="width:24px;height:24px"> Confirmed, remove the warning</label>`:""),go:v=>v.s&&v.e&&v.e<=v.s?"The end must be after the start.":save("exams",id,{...v,...(x.own||!x.id?{k:"add"}:{}),sure:!!v.sure||(!!data.exams[id]?.sure&&!x.warn)})}},
  dates:()=>({t:"Change school dates",b:`<p>In an exam session there are no classes.</p><div class="grid2">${Object.entries(dates()).map(([k,d])=>inp(k,DL[k],d,`type=date required min=${FIRST} max=${LAST}`)).join("")}</div>`,go:v=>Object.keys(DATES).some((k,i,l)=>i&&v[k]<v[l[i-1]])?"The dates must go from early to late.":save("settings","dates",v)}),
  off:()=>({t:"Add a day off",b:inp("date","Date","",`type=date required min=${FIRST} max=${LAST}`)+inp("n","Why","No classes","required maxlength=80"),go:v=>save("settings","off",{...data.settings.off,[v.date]:v.n})}),
@@ -448,11 +459,12 @@ const forms={
  signup:()=>({t:"Make an account",ok:"Make my account",b:gBtn()+inp("email","Email","","type=email required autocomplete=username")+inp("password","New password, 8 letters or more","","type=password required minlength=8 autocomplete=new-password")+`<p class="sm mut">Use a password that you do not use anywhere else. We keep your email, your group and your choices. Nobody in the class can see them. To delete your account, ask your group leader.</p>`,
    go:v=>{enter(()=>signUp(v),e=>e?.done?"Almost done. Open the email we sent you, confirm your address, then sign in.":e?.code==="user_already_exists"?"This email already has an account. Sign in instead.":e?.code==="weak_password"?"This password is too easy. Choose a longer one.":e?.code==="email_address_not_authorized"?"New accounts are not open yet. You can use the site without one.":e?.status===429?"Too many new accounts right now. Try again later.":e?.status?"This did not work. Check your email address.":"No connection. Try again.");return"One moment…"}}),
  task:()=>({t:"Add a task",b:inp("title","What needs doing","","required maxlength=140")+inp("due","By","","type=date")+inp("note","Details","","maxlength=300"),go:v=>save("tasks","x"+newId(),{...v,done:false})}),
- news:()=>({t:"Post a notice",b:F("text","Notice",`<textarea id="f-text" name="text" required maxlength="1000" style="min-height:110px"></textarea>`)+`<div class="grid2">${sel("g","For",GR(),"all")+inp("until","Show until",clamp(add(today(),7)),"type=date")}</div>`,go:v=>save("news","x"+newId(),v)}),
- roster:a=>{const g=a.g||grp(),old=people(g);return{t:`Names in ${g}`,b:F("names","One name per line",`<textarea id="f-names" name="names">${esc(old.map(p=>p.name).join("\n"))}</textarea>`)+`<p class="sm mut">Only group leaders can see names and absences. If you remove a name, its absences are hidden too.</p>`,go:v=>{const want=[...new Set(v.names.split("\n").map(s=>s.trim().slice(0,80)).filter(Boolean))];
+ news:a=>({t:"Post a notice",b:F("text","Notice",`<textarea id="f-text" name="text" required maxlength="1000" style="min-height:110px"></textarea>`)+`<div class="grid2">${sel("g","For",GR(),a.g||"all")+inp("until","Show until",clamp(add(today(),7)),"type=date")}</div>`,go:v=>save("news","x"+newId(),v)}),
+ leader:()=>({t:"Name of the group leader",b:inp("name","Name",leaderName(),"maxlength=80 autocomplete=name")+`<p class="sm mut">Only the leaders of ${esc(cls().short)} can see it.</p>`,go:v=>save("roster","leader",v.name.trim()?{name:v.name.trim()}:null)}),
+ roster:a=>{const g=a.g||scope()[0],old=people(g);return{t:`Names in ${g}`,b:F("names","One name per line",`<textarea id="f-names" name="names">${esc(old.map(p=>p.name).join("\n"))}</textarea>`)+`<p class="sm mut">Only group leaders can see names and absences. If you remove a name, its absences are hidden too.</p>`,go:v=>{const want=[...new Set(v.names.split("\n").map(s=>s.trim().slice(0,80)).filter(Boolean))];
    for(const p of old)if(!want.includes(p.name))save("roster",p.id,null);
    for(const n of want)if(!old.some(p=>p.name===n))save("roster","x"+newId(),{name:n,g});
-   if(a.sid&&want.length)setTimeout(()=>openAtt(a.sid,a.date,g))}}}
+   if(a.sid&&want.length)setTimeout(()=>openAtt(a.sid,a.date,a.gs,a.keep))}}}
 };
 let dlg=null;
 function openForm(kind,args={},vals){
@@ -471,7 +483,7 @@ function openItem(kind,id,date){
   $("dlg").innerHTML=`<h2 id="dlgt" class="${x.off?"off":""}">${esc(x.title)}</h2><p>${esc(KIND[x.type]||x.type)}${x.off?"<br><b>Cancelled</b>":""}<br><b>${long(x.date)}, ${esc(time(x))}</b></p>
 <p><b>${esc(x.room||"Room not known yet")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(how(x.fmt))}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.wk&&plain(x)?`<p>${plain(x)}</p>`:""}
 <div class="row">${p?`<button class="btn" data-place="${x.place}">Show on map</button><a class="btn" href="${gmap(x.place)}" target="_blank" rel="noopener">Take me there</a>`:""}${x.el||["slp","hp"].includes(x.subj)?`<button class="btn" data-act="hide" data-id="${x.subj}">I don't have this subject</button>`:""}</div>
-${edit?`<div class="row tools"><b style="width:100%">Group leader</b>${!x.exam&&!x.off&&date<=today()?`<button class="btn main" data-act="att" data-id="${esc(id)}" data-date="${date}" data-g="${esc(grp())}">Attendance</button>`:""}${x.exam?`<button class="btn" data-form="exam" data-id="${esc(x.id)}">Change details</button><button class="btn" data-act="goneExam" data-id="${esc(x.id)}">Remove this exam</button>`:`${x.off||(x.add&&!x.weekly)?"":`<button class="btn" data-form="edit" data-id="${esc(id)}" data-date="${date}">Change this day</button>`}${ch?`<button class="btn" data-act="restore" data-id="${esc(id+"."+date)}">Undo the change</button>`:""}${x.off?"":`<button class="btn" data-act="cancel" data-id="${esc(id+"."+date)}">Cancel this day</button>`}<button class="btn" data-form="base" data-id="${esc(id)}">${x.add&&!x.weekly?"Change this class":"Change every week"}</button>${x.base?`<button class="btn" data-act="restore" data-id="${esc(id)}">Undo the weekly change</button>`:""}${x.add?`<button class="btn" data-act="drop" data-id="${esc(id)}">Delete this class</button>`:`<button class="btn" data-act="goneBase" data-id="${esc(id)}">Remove every week</button>`}`}</div>`:""}
+${edit?`<div class="row tools"><b style="width:100%">Group leader${x.exam?"":`. Changes are for ${groups().every(g=>x.g.includes(g)||x.g.includes("all"))?"the whole class":esc(x.g.join(", "))}`}</b>${!x.exam&&!x.off&&date<=today()?`<button class="btn main" data-act="att" data-id="${esc(id)}" data-date="${date}" data-g="${esc(groups().filter(g=>x.g.includes(g)||x.g.includes("all")).join("|"))}">Attendance</button>`:""}${x.exam?`<button class="btn" data-form="exam" data-id="${esc(x.id)}">Change details</button><button class="btn" data-act="goneExam" data-id="${esc(x.id)}">Remove this exam</button>`:`${x.off||(x.add&&!x.weekly)?"":`<button class="btn" data-form="edit" data-id="${esc(id)}" data-date="${date}">Change this day</button>`}${ch?`<button class="btn" data-act="restore" data-id="${esc(id+"."+date)}">Undo the change</button>`:""}${x.off?"":`<button class="btn" data-act="cancel" data-id="${esc(id+"."+date)}">Cancel this day</button>`}<button class="btn" data-form="base" data-id="${esc(id)}">${x.add&&!x.weekly?"Change this class":"Change every week"}</button>${x.base?`<button class="btn" data-act="restore" data-id="${esc(id)}">Undo the weekly change</button>`:""}${x.add?`<button class="btn" data-act="drop" data-id="${esc(id)}">Delete this class</button>`:`<button class="btn" data-act="goneBase" data-id="${esc(id)}">Remove every week</button>`}`}</div>`:""}
 <button class="btn" data-act="close">Close</button>`;
   if(!$("dlg").open)$("dlg").showModal();
 }
@@ -519,14 +531,14 @@ function render(){
   const id=f?.id,op=[...document.querySelectorAll("details[open]")].map(x=>x.id);views[V.view]();for(const i of op)$(i)?.setAttribute("open","");if(id&&!$("dlg").open)$(id)?.focus?.({preventScroll:true});
 }
 document.addEventListener("focusout",e=>{if(e.target.id==="msgt"&&render.late){render.late=0;setTimeout(()=>{if(!render.keep)render()},400)}});
-function route(){const h=location.hash.slice(1);V.view=views[h]?h:"day";render();scrollTo(0,0)}
+function route(){const h=location.hash.slice(1);if(h==="week"&&V.view==="leader"&&groups().includes(V.ag))V.wg=V.ag;V.view=views[h]?h:"day";render();scrollTo(0,0)}
 addEventListener("hashchange",route);
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-cls],[data-grp],[data-act],[data-form],[data-open],[data-place]");if(!b)return;const q=b.dataset,id=q.id;
-  if(q.cls){const same=q.cls===cls().id;V.cls=q.cls;mem.set("cls",q.cls);V.pick=1;if(!same){V.grp=null;V.ag="";V.aw=null;edit=false;for(const c in data)data[c]={};pull().catch(()=>toast("Class changes could not be loaded. Try again."))}render();return scrollTo(0,0)}
-  if(q.grp){V.cls=cls().id;mem.set("cls",V.cls);V.pick=0;pref("grp",q.grp);V.ag="";V.aw=null;render();return scrollTo(0,0)}
+  if(q.cls){const same=q.cls===cls().id;V.cls=q.cls;mem.set("cls",q.cls);V.pick=1;if(!same){V.grp=null;V.ag="";V.wg="";V.aw=null;edit=false;for(const c in data)data[c]={};pull().catch(()=>toast("Class changes could not be loaded. Try again."))}render();return scrollTo(0,0)}
+  if(q.grp){V.cls=cls().id;mem.set("cls",V.cls);V.pick=0;pref("grp",q.grp);V.wg="";render();return scrollTo(0,0)}
   if(q.open)return openItem(q.open,id,q.date);
-  if(q.form)return openForm(q.form,{id,date:q.date,g:q.g});
+  if(q.form)return openForm(q.form,{id,date:q.date,g:q.g,sid:q.sid,gs:q.gs?.split("|"),keep:q.sid&&sheet?[...sheet.absent]:null});
   if(q.place){if($("dlg").open)close();const go=()=>{big.focus(q.place);$("bigmap").scrollIntoView({block:"center"})};if(V.view==="map")go();else{location.hash="map";setTimeout(go,80)}return}
   const t=today();
   ({regrp(){V.pick=1;render()},reclass(){V.pick=2;render()},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
@@ -538,18 +550,19 @@ document.addEventListener("click",e=>{
     google:()=>toGoogle(),ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,files().TASKS.some(x=>x.id===id)?{gone:true}:null)},
     cancel(){close();save("changes",id,{k:"cancel",note:""});toast("Cancelled for that day. Open it again to undo.")},restore(){close();save("changes",id,null)},drop(){close();save("changes",id,null)},
     async copy(){try{await navigator.clipboard.writeText($("msgt").value);toast("Message copied.")}catch{$("msgt").select();toast("Press Ctrl+C or hold to copy.")}},
-    tab(){V.tab=id;render()},aweek(){const m=attWeek(),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.aw=n;render()},aweek0(){V.aw=null;render()},agrp(){V.ag=id;V.aw=null;render()},
-    att(){openAtt(id,q.date,q.g)},mark(){sheet.absent.has(id)?sheet.absent.delete(id):sheet.absent.add(id);b.setAttribute("aria-pressed",sheet.absent.has(id));sheetFoot()},
+    tab(){V.tab=id;render()},aweek(){const m=attWeek(),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.aw=n;render()},aweek0(){V.aw=null;render()},agrp(){V.ag=id;V.aw=null;V.msg=null;render()},wgrp(){V.wg=id;render()},
+    att(){openAtt(id,q.date,q.g.split("|"))},mark(){sheet.absent.has(id)?sheet.absent.delete(id):sheet.absent.add(id);b.setAttribute("aria-pressed",sheet.absent.has(id));sheetFoot()},
     same(){sheet.absent=new Set(sheet.prev);for(const x of document.querySelectorAll(".who button"))x.setAttribute("aria-pressed",sheet.absent.has(x.dataset.id));sheetFoot()},
     saveatt(){saveAtt()},unatt(){saveAtt(1)}
   })[q.act]?.();
 });
 document.addEventListener("change",e=>{const x=e.target;
   if(x.dataset.task){const o=data.tasks[x.dataset.task]||{};save("tasks",x.dataset.task,{...o,done:x.checked})}
+  if(x.id==="wg"){V.wg=x.value;render()}
   if(x.id==="hour")pref("hour",x.value);
   if(x.id==="msgd"&&x.value){V.msg=clamp(x.value);render()}
 });
-document.addEventListener("input",e=>{if(e.target.id==="msgt")$("wa").href="https://wa.me/?text="+encodeURIComponent(e.target.value)});
+document.addEventListener("input",e=>{if(e.target.id==="find"){const w=e.target.value.trim().toLowerCase();for(const b of document.querySelectorAll(".who button"))b.hidden=!b.textContent.toLowerCase().includes(w)}if(e.target.id==="msgt")$("wa").href="https://wa.me/?text="+encodeURIComponent(e.target.value)});
 new MutationObserver(()=>{mini?.draw();big?.draw()}).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
 let day0=today();setInterval(()=>{if(today()!==day0){day0=today();if(!$("dlg").open)render()}},60000);
 
