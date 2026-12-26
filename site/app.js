@@ -5,7 +5,7 @@ const mem={get(k,d){try{return JSON.parse(localStorage.getItem("y2."+k))??d}catc
 
 /* ---------- which class ---------- */
 let CLASSES=BUILTIN;
-const cls=()=>CLASSES.find(c=>c.id===V.cls)||HOME,files=()=>FILES[cls().id]||NOFILES,home=()=>Object.hasOwn(FILES,cls().id),groups=()=>cls().groups;
+const classOf=id=>CLASSES.find(c=>c.id===id)||BUILTIN.find(c=>c.id===id),own1=()=>classOf(V.cls)||HOME,cls=()=>V.as&&classOf(V.as)||own1(),files=()=>FILES[cls().id]||NOFILES,home=()=>Object.hasOwn(FILES,cls().id),groups=()=>cls().groups;
 
 /* ---------- dates: plain strings, Bucharest clock ---------- */
 const D=d=>new Date(d+"T12:00:00Z"),iso=x=>x.toISOString().slice(0,10),add=(d,n)=>{const x=D(d);x.setUTCDate(x.getUTCDate()+n);return iso(x)};
@@ -15,13 +15,16 @@ const today=()=>{const p=roParts(new Date());return `${p.year}-${p.month}-${p.da
 const long=d=>`${WD[wd(d)]} ${+d.slice(8)} ${MO[+d.slice(5,7)-1]}`,short=d=>`${WD[wd(d)].slice(0,3)} ${+d.slice(8)} ${MO[+d.slice(5,7)-1].slice(0,3)}`;
 const mins=t=>+t.slice(0,2)*60+ +t.slice(3),km=(a,b)=>Math.hypot((a[0]-b[0])*111.2,(a[1]-b[1])*79.4);
 const FIRST="2026-10-01",LAST="2027-06-30";
+/* A school year is named by the year it starts in, and changes on 21 September, the day after the credit deadline. */
+const AY=+FIRST.slice(0,4),ayOf=d=>+d.slice(0,4)-(d.slice(5)<"09-21"?1:0),nowAY=()=>ayOf(today()),stale=()=>nowAY()>AY,yearOf=c=>+(/-([1-6])$/.exec(c.id)||[])[1]||0;
+const asks=()=>!!V.grp&&!V.as&&V.ay<nowAY()&&V.done!==V.ay; // someone who last chose a class in an earlier school year
 const clamp=d=>d<FIRST?FIRST:d>LAST?LAST:d;
 const isD=d=>/^\d{4}-\d\d-\d\d$/.test(d||"");
 const dates=()=>{const o=data.settings.dates||{},r={...DATES,...files().DATES};for(const k in r)if(isD(o[k]))r[k]=o[k];return r};
 const daysOff=()=>{const o={...HOL};for(const[d,n]of Object.entries(data.settings.off||{}))if(n)o[d]=String(n);else delete o[d];return o};
 function status(d){
   const t=dates();
-  if(d<"2026-10-01"||d>LAST)return{k:"off",n:"Outside the academic year"};
+  if(d<FIRST||d>LAST)return{k:"off",n:"Outside the academic year"};
   const h=daysOff()[d];if(h)return{k:"off",n:h};
   if(d<t.wb)return{k:"class",n:"Semester 1 classes",sem:1};
   if(d<t.back)return{k:"off",n:"Winter break"};
@@ -42,7 +45,7 @@ const parity=d=>{const n=weekNo(d);return n?((n%2===1)!==!!data.settings.main?.f
 
 /* ---------- shared data ---------- */
 const data={changes:{},exams:{},news:{},tasks:{},settings:{},roster:{},attendance:{}};
-let db=null,mode="wait",edit=false,dl=null;
+let db=null,mode="wait",edit=false,dl=null,lead=false,admin=null,accounts=null; // lead: leader of the class on screen. admin: every class
 const toast=(t,undo)=>{const e=$("toast");e.textContent=t;if(undo){const b=document.createElement("button");b.textContent="Undo";b.onclick=()=>{e.hidden=true;undo()};e.append(" ",b)}e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,undo?10000:4500)};
 let saving=0;
 async function save(col,id,obj){
@@ -59,11 +62,11 @@ const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function listen(cols){for(const c of cols)db.collection(c).onSnapshot(s=>{data[c]=Object.fromEntries(s.docs.map(x=>[x.id,x.data()]));render()},()=>toast("Live changes stopped. Reload the page to see the latest."))}
 async function connect(){
   if(window.SITE)return site();
-  if(!window.claude?.use){mode="local";edit=true;const d=mem.get("data",null);if(d)Object.assign(data,d);render();return}
+  if(!window.claude?.use){mode="local";edit=lead=true;const d=mem.get("data",null);if(d)Object.assign(data,d);render();return}
   window.claude.use("downloads").then(x=>{dl=x;render()});
   const [d,u]=await Promise.all([window.claude.use("db"),window.claude.use("user")]);
   db=d;mode=db?"db":"none";
-  if(db){edit=!!(await u?.canEdit().catch(()=>false));listen(["changes","exams","news","settings"]);if(edit)listen(["tasks","roster","attendance"])}
+  if(db){edit=lead=!!(await u?.canEdit().catch(()=>false));listen(["changes","exams","news","settings"]);if(edit)listen(["tasks","roster","attendance"])}
   render();
 }
 
@@ -92,28 +95,32 @@ async function fromGoogle(){
 }
 const gBtn=()=>google?`<button type="button" class="btn" data-act="google">Continue with Google</button>`:"";
 /* a signed-in person's own choices, readable only by them */
-const mine=()=>({cls:cls().id,grp:V.grp,hide:V.hide,own:V.own.map(({n,...o})=>o),hour:V.hour,list:V.list,name:V.name});
+const mine=()=>({cls:own1().id,ay:V.ay,done:V.done,grp:V.grp,hide:V.hide,own:V.own.map(({n,...o})=>o),hour:V.hour,list:V.list,name:V.name});
 async function loadMe(){
   if(!auth?.u)return;const r=await api("/rest/v1/schedule_users?select=data");if(!r.ok)return;const d=(await r.json())[0]?.data;
   const fresh1=V.own.filter(o=>o.n);if(!d){if(V.grp)saveMe();return}
+  if((+d.ay||2026)<V.ay&&V.grp){V.name||=text(d.name).slice(0,40);mem.set("name",V.name);return saveMe()} // the new year was already chosen on this device
   if(Array.isArray(d.own)||fresh1.length){V.own=[...(d.own||[]),...fresh1.filter(o=>!(d.own||[]).some(r=>r.id===o.id))].filter(o=>o&&typeof o.id==="string"&&isD(o.date)&&okT(o.s)&&okT(o.e)).map(({n,...o})=>o).slice(0,60);if(fresh1.length)setTimeout(saveMe)}
-  if(CLASSES.some(c=>c.id===d.cls))V.cls=d.cls;if(groups().includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>typeof k==="string"&&k.length<60).slice(0,100);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;if(typeof d.name==="string")V.name=d.name.slice(0,40);
+  V.ay=+d.ay||2026;V.done=+d.done||0;if(classOf(d.cls))V.cls=d.cls;if(own1().groups.includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>typeof k==="string"&&k.length<60).slice(0,100);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;if(typeof d.name==="string")V.name=d.name.slice(0,40);
   for(const[k,v]of Object.entries(mine()))mem.set(k,v);
 }
 async function saveMe(){if(!auth?.u)return;await fresh();if(auth)api("/rest/v1/schedule_users?on_conflict=uid",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({uid:auth.u,data:mine()})}).then(r=>{if(!r.ok)throw 0}).catch(()=>toast("Your choice is saved on this device only."))}
 const pref=(k,v)=>{V[k]=v;mem.set(k,v);saveMe()};
 let renewing;const fresh=()=>renewing||=renew().finally(()=>renewing=null);
 async function renew(){if(auth&&Date.now()>auth.x)try{await token({refresh_token:auth.r},"refresh_token")}catch(e){if(e.status)signOut()}}
-function signOut(){if(auth)api("/auth/v1/logout?scope=local",{method:"POST"}).catch(()=>{});auth=null;edit=false;V.own=[];mem.set("own",[]);V.name="";mem.set("name","");$("v-me").textContent="";mem.set("auth",null);for(const c of["tasks","roster","attendance"])data[c]={};render()}
+function signOut(){if(auth)api("/auth/v1/logout?scope=local",{method:"POST"}).catch(()=>{});auth=null;edit=lead=false;admin=accounts=null;leaveAs();V.own=[];mem.set("own",[]);V.name="";mem.set("name","");$("v-me").textContent="";mem.set("auth",null);for(const c of["tasks","roster","attendance"])data[c]={};render()}
 async function pull(){
   await fresh();
   const cr=await api("/rest/v1/schedule_classes?select=id,name,short,groups&order=name").catch(()=>0),cl=cr&&cr.ok?await cr.json():[],was=JSON.stringify(CLASSES);if(cl.length)CLASSES=cl;
   const at=cls().id,r=await api("/rest/v1/schedule_docs?select=col,id,data&cls=eq."+at);if(!r.ok)throw{code:"unavailable"};
   const rows=await r.json(),n=Object.fromEntries(Object.keys(data).map(k=>[k,{}]));
   for(const x of rows)if(n[x.col])n[x.col][x.id]=x.data;
-  let lead=false;if(auth){const l=await api("/rest/v1/schedule_leaders?select=uid&cls=eq."+at);lead=l.ok&&(await l.json()).length>0}
+  let ld=false;if(auth){
+    if(admin===null){const a=await api("/rest/v1/schedule_admins?select=uid");admin=a.ok&&(await a.json()).length>0}
+    const l=await api(`/rest/v1/schedule_leaders?select=uid&cls=eq.${at}&uid=eq.${encodeURIComponent(auth.u||"")}`);ld=l.ok&&(await l.json()).length>0}
+  const ed=ld||!!admin;
   if(at!==cls().id)return; // the person changed class meanwhile
-  if(was!==JSON.stringify(CLASSES)||lead!==edit||JSON.stringify(n)!==JSON.stringify(data)){Object.assign(data,n);edit=lead;if(!$("dlg").open)render()}
+  if(was!==JSON.stringify(CLASSES)||ed!==edit||ld!==lead||JSON.stringify(n)!==JSON.stringify(data)){Object.assign(data,n);edit=ed;lead=ld;if(!$("dlg").open)render()}
 }
 async function site(){
   mode=SITE.url?"site":"none";if(!SITE.url)return render();
@@ -129,8 +136,8 @@ async function site(){
 }
 
 /* ---------- schedule ---------- */
-const V={cls:mem.get("cls",""),view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),own:mem.get("own",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),name:mem.get("name",""),tab:"home",ag:"",wg:"",aw:null,msg:null};
-const grp=()=>edit&&V.view==="week"&&groups().includes(V.wg)?V.wg:groups().includes(V.grp)?V.grp:groups()[0];
+const V={cls:mem.get("cls",""),as:"",asg:"",ay:mem.get("ay",2026),done:mem.get("done",0),view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),own:mem.get("own",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),name:mem.get("name",""),tab:"home",ag:"",wg:"",aw:null,msg:null};
+const grp=()=>edit&&V.view==="week"&&groups().includes(V.wg)?V.wg:groups().includes(V.as?V.asg:V.grp)?V.as?V.asg:V.grp:groups()[0];
 const TYPES=["Lecture","Seminar","Practical","Appointment","Other"];
 const okT=t=>/^\d\d:\d\d$/.test(t||"")?t:"",place=k=>PLACES[k]?k:"",spot=c=>c.place==="online"?{online:1,place:"",room:""}:{online:0,place:place(c.place),room:String(c.room||"")},spotOf=x=>x.online?"online":x.place;
 const text=(v,d="")=>String(v||d);
@@ -140,7 +147,7 @@ function exams(all){
 }
 const semester=(d=today())=>d<dates().s2?1:2; // each semester has its own timetable: nothing weekly carries over
 /* what one person has taken out of their own schedule: "ana" (all of it), "ana|Practical", or the id of an added class */
-const isHidden=(subj,type,id)=>V.hide.includes(subj)||V.hide.includes(subj+"|"+type)||(!!id&&V.hide.includes(id));
+const isHidden=(subj,type,id)=>!V.as&&(V.hide.includes(subj)||V.hide.includes(subj+"|"+type)||(!!id&&V.hide.includes(id)));
 const WKS=["","odd","even","some"];
 /* A weekly change counts from its own week on: {…, since: that Monday, prev: what it was before}. */
 const verAt=(c,d)=>{while(c&&c.since&&d<c.since)c=c.prev;return c||null},clean=({since,prev,...o})=>o;
@@ -158,12 +165,13 @@ const dayChange=(x,c)=>{if(!c)return x;if(c.k==="note"){x.note=text(c.note);retu
 const subjOf=c=>files().SUBJ.includes(c.subj)?c.subj:"";
 const kin=(x,same)=>{if(x.like)return{sid:x.like};if(!x.add||!x.subj)return null;const l=files().TT.filter(t=>t.subj===x.subj),g=l.filter(t=>x.g?.some(k=>k==="all"||t.g.includes(k)));return[...g,...l].find(t=>t.type===x.type)||(same?null:l[0]||null)};
 const courses=()=>{const m=new Map(home()?files().SUBJ.map(k=>[k,SUBJ[k][0]]):[]);for(const[id,c]of Object.entries(data.changes))if(c.k==="add"&&c.type!=="Appointment"&&!subjOf(c)&&!c.like&&![...m.values()].some(t=>low(t)===low(text(c.title))))m.set(id,text(c.title,"Class"));return[...m].sort((a,b)=>a[1].localeCompare(b[1]))},low=t=>t.trim().toLowerCase();
-const wkOn=(wk,d)=>(wk!=="odd"&&wk!=="even")||parity(d)===wk;
+const span=wk=>/^w\d/.test(wk||"")?wk.slice(1).split("-").map(Number):null;
+const wkOn=(wk,d)=>{const w=span(wk),n=w&&weekNo(d);return w?n>=w[0]&&n<=w[1]:(wk!=="odd"&&wk!=="even")||parity(d)===wk};
 function planned(d,g,all){ // what the normal weeks say for this day, before changes for one day. all: also the subjects this person has hidden
   const st=status(d),out=[],w=wd(d),put=x=>out.push({...x,date:d,od:d,bid:x.sid,ck:x.sid+"."+d});
   if(st.k==="class"&&st.sem===1)for(const t of tt(g,0,d))if(t.wd===w&&(all||!isHidden(t.subj,t.ot))&&wkOn(t.wk.replace("?",""),d))put(t);
   for(const[id,doc]of Object.entries(data.changes)){
-    if(doc.k!=="add"||(!all&&(V.hide.includes(id)||V.hide.includes(doc.like))))continue;const c=verAt(doc,d),sj=c&&subjOf(c);if(sj&&!all&&isHidden(sj,c.type))continue;if(!c||!okT(c.s)||!okT(c.e)||(c.g!=="all"&&c.g!==g))continue;
+    if(doc.k!=="add"||(!all&&!V.as&&(V.hide.includes(id)||V.hide.includes(doc.like))))continue;const c=verAt(doc,d),sj=c&&subjOf(c);if(sj&&!all&&isHidden(sj,c.type))continue;if(!c||!okT(c.s)||!okT(c.e)||(c.g!=="all"&&c.g!==g))continue;
     if(!(c.weekly?wd(c.date)===w&&d>=c.date&&d<=(c.until||LAST)&&st.k==="class"&&semester(d)===semester(c.date)&&wkOn(c.wk,d):c.date===d))continue;
     put({sid:id,add:1,weekly:!!c.weekly,s:c.s,e:c.e,title:text(c.title,"Class"),type:text(c.type,"Other"),...spot(c),note:text(c.note),color:sj?SUBJ[sj][1]:c.type==="Appointment"?"#cfeeea":"#ffd9b8",prof:sj?SUBJ[sj][2]:"",...(sj?{subj:sj,ot:c.type}:{}),like:text(c.like),wk:c.weekly&&WKS.includes(c.wk)?c.wk:"",g:[c.g]});
   }
@@ -186,7 +194,7 @@ const where=x=>x.online?"Online, from home":[x.room,x.place&&PLACES[x.place].n].
 const time=x=>x.s?(x.e?`${x.s} to ${x.e}`:x.s):"Time not known yet";
 const onMap=k=>!!PLACES[k]?.ll,gmap=k=>"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(PLACES[k].q);
 const nextDay=d=>{for(let i=0;i<120;i++,d=add(d,1))if(items(d).some(x=>!x.off))return d;return null};
-const wkText=x=>x.wk==="some"?"Not every week":x.wk.endsWith("?")?`Week pattern to confirm`:x.wk?`${x.wk[0].toUpperCase()+x.wk.slice(1)} weeks`:"";
+const wkText=x=>span(x.wk)?weeksOf(x.wk):x.wk==="some"?"Not every week":x.wk.endsWith("?")?`Week pattern to confirm`:x.wk?`${x.wk[0].toUpperCase()+x.wk.slice(1)} weeks`:"";
 function clash(x){ // an exam against the group's own classes and other exams that day
   if(!x.s)return[];const s=mins(x.s),e=x.e?mins(x.e):s+1;
   return classes(x.date).filter(c=>!c.off&&mins(c.s)<e&&mins(c.e)>s);
@@ -265,6 +273,7 @@ const needTag=x=>{const n=NEED[needs(x)];return n&&!x.off?`<span class="tag ${n[
 const KIND={Appointment:"Appointment",Lecture:"Lecture, all groups together",Seminar:"Seminar, small group",Practical:"Practical, only your group",Exam:"Exam"};
 const dayNotes=(d,all)=>notesOn(d,[grp()]).filter(n=>all||!n.s).map(noteLine).join("");
 const go=(k,main)=>PLACES[k]?.q?`<a class="btn ${main?"main":""}" href="${gmap(k)}" target="_blank" rel="noopener">Take me there</a>`:"";
+const weeksOf=wk=>{const[a,b]=span(wk);return a===b?`Only in week ${a}`:`Only in weeks ${a} to ${b}`};
 const plain=x=>x.wk==="some"?"Not every week. Ask your group leader.":x.wk.endsWith("?")?"Ask your group leader if it is on this week.":"";
 const card=x=>`<article class="card ${x.exam?"ex":""} ${x.off?"gone":""}" style="${x.color?`--c:${x.color}`:""}"><button data-open="${x.exam?"exam":"class"}" data-id="${esc(x.exam?x.id:x.sid)}" data-date="${x.date}"><time>${x.s?esc(x.s):"Time?"}</time><span><b>${esc(x.title)}</b>${x.off?`<strong>Cancelled. Do not come.</strong>`:`<span class="rm">${x.online?"Online":esc(x.room||"Room not known yet")}</span><span>${x.online?"You can stay at home":x.place?esc(PLACES[x.place].n):"Place not known yet"}</span>${x.e?`<span>Ends at ${esc(x.e)}</span>`:""}${x.s?"":"<span>Time not known yet</span>"}${x.ed?"<strong>Changed by your group leader</strong>":""}${optTag(x)} ${needTag(x)}${x.wk&&plain(x)?`<em>${plain(x)}</em>`:""}${x.note?`<em>${esc(x.note)}</em>`:""}`}</span></button></article>`;
 const noteLine=n=>`<div class="dn"><span>${n.s?`<b>${n.s}</b> `:"<b>Note:</b> "}${esc(n.text)}</span>${edit?`<button class="btn small" data-form="note" data-id="${esc(n.id)}" data-date="${n.date}">Change</button>`:""}</div>`;
@@ -276,7 +285,13 @@ function dayList(l){ // classes in order, with the leader's notes at their hour
 }
 const newsBox=()=>Object.entries(data.news).filter(([,n])=>!n.day&&(n.g==="all"||n.g===grp())&&(!n.until||n.until>=today())).map(([id,n])=>`<div class="news"><p><b>From your group leader:</b><br>${esc(n.text)}</p>${edit?`<button class="btn" data-act="unnews" data-id="${esc(id)}">Remove</button>`:""}</div>`).join("");
 const inDays=n=>n===0?"today":n===1?"tomorrow":`in ${n} days`;
+const goneBy=()=>`31 December ${(V.done||V.ay)+1}`;
+function askYear(){ // once, when a new school year starts
+  const c=own1(),y=yearOf(c),next=y&&y<6&&classOf(c.id.replace(/\d$/,y+1)),n=nowAY(),fin=y===6;
+  $("v-pick").innerHTML=`<p class="lead" style="margin:0">A new school year starts: ${n}-${n+1}</p><h1>${fin?"Did you finish Year VI?":next?`Are you in ${esc(next.short)} now?`:"Which class are you in now?"}</h1><div class="pickc">${fin?`<button class="btn main" data-act="fin">Yes, I finished</button>`:next?`<button class="btn main" data-cls="${esc(next.id)}">Yes, I am in ${esc(next.short)}</button>`:""}<button class="btn" data-cls="${esc(c.id)}">${fin||next?"No, ":""}I am still in ${esc(c.short)}</button><button class="btn" data-act="reclass">Another class</button></div><p class="lead">Then you choose your group. ${fin&&auth?`If you finished, your account is deleted after ${goneBy()}.`:"The classes you added or took out last year are cleared."}</p>`;
+}
 function vPick(){
+  if(asks()&&!V.pick)return askYear();
   const many=CLASSES.length>1,acc=mode==="site"&&!auth?`<button class="btn" data-form="signin">I have an account</button>`:"";
   $("v-pick").innerHTML=many&&(!V.cls||V.pick===2)?`<h1>Which class are you in?</h1><div class="pickc">${CLASSES.map(c=>`<button class="btn" data-cls="${esc(c.id)}">${esc(c.name)}</button>`).join("")}</div>${acc}`:
   `<h1>Which group are you in?</h1>${many?`<p class="lead">${esc(cls().name)} <button class="btn" data-act="reclass">Not my class</button></p>`:""}<div class="pick">${groups().map(g=>`<button data-grp="${esc(g)}">${esc(g)}</button>`).join("")}</div><p class="lead">You only choose once. You can change it later at the top.</p>${acc}`;
@@ -301,12 +316,12 @@ ${ex?`<div class="count"><p>Next exam</p><h2>${esc(ex.title)}</h2><div class="bi
 }
 const noteBlk=(n,css,cls="")=>`<button class="blk nb ${cls}" style="${css}" data-open="note" data-id="${esc(n.id)}" data-date="${n.date}" aria-label="${esc(`Note, ${long(n.date)}, ${n.s}: ${n.text}`)}"><span>${esc(n.text)}</span></button>`;
 /* short names and rooms for small boxes */
-const nm=x=>BRIEF[x.subj]&&(x.exam?files().EXAMS.some(e=>e.id===x.id&&x.title===e.title+" exam"):x.title===SUBJ[x.subj][0])?BRIEF[x.subj]:x.title.replace(/ exam$/,""),at=x=>x.online?"Online":x.room?x.room.replace(/,? (lab|hall)(?= [A-Z]?\d)| building$/gi,""):x.place?PLACES[x.place].sh:"Place?";
+const nm=x=>BRIEF[x.subj]&&(x.exam?files().EXAMS.some(e=>e.id===x.id&&x.title===e.title+" exam"):x.title===SUBJ[x.subj][0])?BRIEF[x.subj]:x.title.replace(/ exam$/,""),at=x=>x.online?"Online":x.room&&!(x.place&&/amphitheatre|^main hall/i.test(x.room))?x.room.replace(/,? (lab|hall)(?= [A-Z]?\d)| building$/gi,""):x.place?PLACES[x.place].sh:"Place?";
 function table(days){ // same layout as the class file: days down the side, hours along the top
   const all=days.map(d=>[...items(d),...notesOn(d,[grp()]).filter(n=>n.s).map(n=>({...n,nid:n.id}))].sort((a,b)=>(a.s||"99").localeCompare(b.s||"99"))),ts=all.flat().filter(x=>x.s),end=x=>x.e||`${String(Math.min(23,+x.s.slice(0,2)+1)).padStart(2,"0")}:${x.s.slice(3)}`;
   const lo=Math.min(8,...ts.map(x=>+x.s.slice(0,2))),hi=Math.max(20,...ts.map(x=>Math.ceil(mins(end(x))/60))),n=hi-lo,pc=m=>(m/60-lo)/n*100;
   const slim=x=>x.s&&mins(end(x))-mins(x.s)<=60,tiny=x=>`${x.off?"<strong>Off</strong>":""}<b>${esc(nm(x))}</b>${x.exam?"<u>Exam</u>":`<u>${esc(x.type)}</u><u>${needMark(x)}</u>`}<span>${esc(x.place&&at(x).length>14?PLACES[x.place].sh:at(x))}</span>${x.s.slice(3)!=="00"?`<span>${x.s}</span>`:""}${x.ed?"<strong>Changed</strong>":""}${x.note?`<span class="nt">Note</span>`:""}`;
-  const block=x=>slim(x)?tiny(x):`${x.off?"<strong>Cancelled</strong>":""}<b>${esc(x.title)}</b>${x.exam?"":`<u>${esc(x.type)} ${needMark(x)}</u>`}${optional(x)&&!x.exam?"<span>Optional</span>":""}<span>${x.online?"Online":esc([x.room,x.place&&!/^IOR/.test(x.room)?PLACES[x.place].sh:""].filter(Boolean).join(", ")||"Place?")}</span>${x.s&&x.s.slice(3)!=="00"?`<span>${esc(time(x))}</span>`:""}${x.s?"":"<strong>Time not known yet</strong>"}${x.ed?"<strong>Changed</strong>":""}${!x.off&&x.wk?`<span>${x.wk==="odd"||x.wk==="even"?"Every 2 weeks":"Not every week"}</span>`:""}${x.note?`<span class="nt">Note</span>`:""}`;
+  const block=x=>slim(x)?tiny(x):`${x.off?"<strong>Cancelled</strong>":""}<b>${esc(x.title)}</b>${x.exam?"":`<u>${esc(x.type)} ${needMark(x)}</u>`}${optional(x)&&!x.exam?"<span>Optional</span>":""}<span>${x.online?"Online":esc([x.room,x.place&&!/^IOR/.test(x.room)?PLACES[x.place].sh:""].filter(Boolean).join(", ")||"Place?")}</span>${x.s&&x.s.slice(3)!=="00"?`<span>${esc(time(x))}</span>`:""}${x.s?"":"<strong>Time not known yet</strong>"}${x.ed?"<strong>Changed</strong>":""}${!x.off&&x.wk&&!span(x.wk)?`<span>${x.wk==="odd"||x.wk==="even"?"Every 2 weeks":"Not every week"}</span>`:""}${x.note?`<span class="nt">Note</span>`:""}`;
   const btn=(x,css)=>x.nid?noteBlk(x,css):`<button class="blk ${slim(x)?"slim":""} ${optional(x)?"opt":""} ${x.s?"":"any"} ${x.exam?"ex":""} ${x.off?"gone":""}" style="${css};${x.color?`--c:${x.color}`:""}" data-open="${x.exam?"exam":"class"}" data-id="${esc(x.exam?x.id:x.sid)}" data-date="${x.date}" aria-label="${esc(`${x.title}, ${x.type}, ${long(x.date)}, ${time(x)}, ${where(x)}${x.off?", cancelled":NEED[needs(x)]?", "+NEED[needs(x)][2]:""}`)}">${block(x)}</button>`;
   return `<div class="tt ${edit?"mv":""}" data-lo="${lo}" data-n="${n}" tabindex="0" role="region" aria-label="Timetable"><div class="ttin" style="--h:${n}"><div class="tr th"><div class="dy">Day</div><div class="gr">Group</div><div class="tk">${Array.from({length:n+1},(_,i)=>`<i style="left:${i/n*100}%">${lo+i}</i>`).join("")}</div></div>${days.map((d,i)=>{
     const l=all[i],st=status(d),lanes=[],pos=l.map(x=>{if(!x.s){lanes.push(1/0);return lanes.length-1}const s=mins(x.s);let k=lanes.findIndex(e=>e<=s);if(k<0)k=lanes.push(0)-1;lanes[k]=mins(end(x));return k}),h=100/(lanes.length||1);
@@ -364,11 +379,11 @@ function vExams(){
 }
 /* ---------- academic year ---------- */
 function vYear(){
-  const t=today(),st=status(t),dt=dates(),ms=["2026-10","2026-11","2026-12","2027-01","2027-02","2027-03","2027-04","2027-05","2027-06"],ex=new Set(exams(1).map(x=>x.date)),nt={has:d=>notesOn(d,edit?groups():[grp()]).length>0},C={class:"classes",off:"no school",exam:"exam session"};
+  const t=today(),st=status(t),dt=dates(),ms=[10,11,12,1,2,3,4,5,6].map(m=>`${m>9?AY:AY+1}-${String(m).padStart(2,"0")}`),ex=new Set(exams(1).map(x=>x.date)),nt={has:d=>notesOn(d,edit?groups():[grp()]).length>0},C={class:"classes",off:"no school",exam:"exam session"};
   const next=Object.entries(dt).filter(([,d])=>d>t).sort((a,b)=>a[1].localeCompare(b[1]))[0];
   const month=m=>{const f=m+"-01",l=[];for(let d=f;d.startsWith(m);d=add(d,1))l.push(d);
     return `<div class="mo"><h3>${MO[+m.slice(5)-1]} ${m.slice(0,4)}</h3><div class="mg">${["M","T","W","T","F","S","S"].map(x=>`<i>${x}</i>`).join("")}${l.map((d,i)=>{const s=status(d);return `<button class="k-${s.k} ${d===t?"tdy":""}" ${i?"":`style="grid-column:${(wd(d)+6)%7+1}"`} data-act="day" data-date="${d}" aria-label="${esc(`${long(d)}, ${daysOff()[d]||C[s.k]}${ex.has(d)?", exam":""}${nt.has(d)?", note":""}`)}">${+d.slice(8)}${ex.has(d)?`<span class="ed"></span>`:""}${nt.has(d)?`<span class="nd"></span>`:""}</button>`}).join("")}</div></div>`};
-  $("v-year").innerHTML=`<div><h1>Academic year 2026-2027</h1><p class="lead">Today: ${esc(st.n)}.${next?` ${DL[next[0]]} on ${long(next[1])}, ${inDays(diff(t,next[1]))}.`:""}</p></div>
+  $("v-year").innerHTML=`<div><h1>Academic year ${AY}-${AY+1}</h1><p class="lead">Today: ${esc(st.n)}.${next?` ${DL[next[0]]} on ${long(next[1])}, ${inDays(diff(t,next[1]))}.`:""}</p></div>
 <ul class="key"><li><i class="k-class"></i>Classes</li><li><i class="k-off"></i>No school</li><li><i class="k-exam"></i>Exam session</li><li><span class="ed"></span>Your exam</li><li><span class="nd"></span>Note</li></ul>
 <p>Tap a day to see what is on.</p>
 <h2>Semester 1</h2><div class="yr">${ms.slice(0,4).map(month).join("")}</div><h2>Semester 2</h2><div class="yr">${ms.slice(4).map(month).join("")}</div>
@@ -566,6 +581,20 @@ function recapCard(gs){ // shows by itself from one week before a semester ends,
   return `<div class="box" id="recapbox"><div class="head"><h2>Semester ${n} attendance recap</h2><button class="btn main" data-act="recap" data-id="${n}">Open the recap</button></div><p>${r.now?`Classes end on ${long(r.to)}. `:""}${r.all?`Average attendance is <b>${pct(r.miss,r.all)}</b>.${home()?` At or over the limit for practicals: <b>${new Set(r.risk.map(p=>p.id)).size} of ${r.n}</b> students.`:""}`:"No attendance was taken in this semester."}</p></div>`;
 }
 
+/* ---------- the end of a school year ---------- */
+function soon(){const n=nowAY();mini?.dead();mini=null;$("v-"+V.view).innerHTML=`${newsBox()}<h1>The new timetable is not here yet</h1><p class="lead">The classes of ${n}-${n+1} show here when the university publishes them.</p>`}
+const endBox=()=>today()<`${AY+1}-06-01`||!Object.keys(data.attendance).length?"":`<div class="note" id="endbox"><h2>The school year ends soon</h2><p>Download the attendance list before <b>20 September ${AY+1}</b>. After that day, the names, the attendance, the notices and the changes are deleted for the new year, and the admin chooses the leaders again.</p><button class="btn main" data-act="attfile">Download the attendance list</button></div>`;
+/* Tabs and UTF-16, so that Excel opens it in columns in every language. */
+async function attFile(){
+  const cell=v=>{v=String(v).replace(/[\t\r\n]+/g," ");return /^[=+\-@]/.test(v)?"'"+v:v},rows=[["Group","Student",...[1,2].flatMap(n=>[`Semester ${n}: classes with attendance`,`Semester ${n}: missed`]),"Missed classes"]];
+  for(const g of groups()){const a=students(g,1),b=students(g,2);for(const p of a.list){const q=b.list.find(k=>k.id===p.id);rows.push([g,p.name,a.rows.length,p.m.length,b.rows.length,q.m.length,[...q.m,...p.m].reverse().map(x=>`${x.date} ${x.title}${x.type?` (${x.type.toLowerCase()})`:""}`).join("; ")])}}
+  if(rows.length<2)return toast("There are no names yet.");
+  const txt="\ufeff"+rows.map(l=>l.map(cell).join("\t")).join("\r\n"),name=`attendance-${cls().id}-${AY}-${AY+1}.csv`;
+  if(window.claude){try{await dl.save({filename:name,data:txt})}catch(e){if(e?.code!=="declined")toast("The file could not be saved here.")}return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([Uint16Array.from(txt,c=>c.charCodeAt(0))],{type:"text/csv"}));a.download=name;a.click();toast("Look in your downloads.");
+}
+const byeBox=()=>!auth||yearOf(own1())!==6||(!V.done&&today()<`${V.ay+1}-06-01`)?"":`<div class="note" id="bye"><h2>${V.done?"You finished Year VI":"Your last year"}</h2><p>Your account is deleted after <b>${goneBy()}</b>, 3 months after the school year ends. ${V.done?"Are you repeating the year? Tell us, and it stays.":"If you repeat the year, choose it when the site asks you on 21 September, and it stays."}</p>${V.done?`<button class="btn" data-act="again">I am repeating Year VI</button>`:""}</div>`;
+
 /* ---------- leader dashboard ---------- */
 const taskRow=x=>`<div class="task ${x.done?"done":""}"><input type="checkbox" id="t-${esc(x.id)}" data-task="${esc(x.id)}" ${x.done?"checked":""}><label for="t-${esc(x.id)}"><b>${esc(x.title)}</b>${x.note?`<br><span class="mut">${esc(x.note)}</span>`:""}</label><div class="end ${!x.done&&x.due&&x.due<=add(today(),3)?"warn":"mut"}">${x.due?short(x.due):""}${V.tab==="todo"?` <button class="btn" data-act="untask" data-id="${esc(x.id)}">Delete</button>`:""}</div></div>`;
 const leaderName=()=>text(data.roster.leader?.name);
@@ -573,13 +602,13 @@ function msgBox(gs){
   const t=today(),d=V.msg||nextFor(add(t,1),gs)||clamp(add(t,1)),txt=message(d,gs);
   return `<div class="box" id="msgbox"><h2>Message for ${gs.length>1?"the whole class":esc(gs[0])}</h2><div class="row"><label for="msgd">Day</label><input type="date" id="msgd" class="fit" value="${d}" min="${FIRST}" max="${LAST}"></div><textarea id="msgt" aria-label="Message text">${esc(txt)}</textarea><div class="row"><button class="btn main" data-act="copy">Copy message</button><a class="btn" id="wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Open in WhatsApp</a></div></div>`;
 }
-const allClasses=()=>{const m=new Map();if(semester()===1)for(const g of groups())for(const x of tt(g))m.set(x.sid,{...x,bid:x.sid});
+const allClasses=()=>{const m=new Map();if(semester()===1)for(const g of groups())for(const x of tt(g))if(!span(x.wk))m.set(x.sid,{...x,bid:x.sid});
   for(const[id,doc]of Object.entries(data.changes)){const c=doc.k==="add"&&verAt(doc,today());if(c&&c.weekly&&c.type!=="Appointment"&&semester(c.date)===semester())m.set(id,{...c,add:1,subj:subjOf(c),bid:id,wd:wd(c.date),g:[c.g]})}
   return[...m.values()].sort((a,b)=>a.wd-b.wd||a.s.localeCompare(b.s))};
 const leaderTabs={
   home(open){
     const t=today(),gs=scope(),one=gs.length<groups().length?` data-g="${esc(gs[0])}"`:"",l=merged(t,gs),miss=untaken(gs).filter(x=>x.date<t).length,nx=nextFor(add(t,1),gs),notes=Object.entries(data.news).filter(([,n])=>!n.day&&(n.g==="all"||gs.includes(n.g))&&(!n.until||n.until>=t));
-    return `${recapCard(gs)}<div class="two home"><div class="box"><h2>Today's classes</h2><p class="mut">${long(t)}, ${gs.length>1?"whole class":esc(gs[0])}${l.length?". Tap a class to take attendance.":""}</p>${l.length?`<div>${l.map(sesRow).join("")}</div>`:`<p>No classes today.${nx?` The next school day is ${long(nx)}.`:""}</p>`}${miss?`<p><b>${miss} class${miss>1?"es":""}</b> from the last 7 days still need${miss>1?"":"s"} attendance.</p>`:""}<button class="btn ${miss?"main":""}" data-act="tab" data-id="att">Open attendance</button></div><div class="acts"><button class="act" data-form="news"${one}>${icon("bell","a")}Post a notice</button><a class="act" href="#week"${one}>${icon("edit")}Change or cancel a class</a><button class="act" data-form="add"${one} data-date="${clamp(add(t,1))}">${icon("plus","t")}Add a class</button><button class="act" data-form="exam">${icon("exam","s")}Add an exam</button><button class="act" data-form="off">${icon("off","a")}Add a day off</button><button class="act" data-act="tab" data-id="settings">${icon("edit")}School dates and names</button></div>${msgBox(gs)}</div>
+    return `${endBox()}${recapCard(gs)}<div class="two home"><div class="box"><h2>Today's classes</h2><p class="mut">${long(t)}, ${gs.length>1?"whole class":esc(gs[0])}${l.length?". Tap a class to take attendance.":""}</p>${l.length?`<div>${l.map(sesRow).join("")}</div>`:`<p>No classes today.${nx?` The next school day is ${long(nx)}.`:""}</p>`}${miss?`<p><b>${miss} class${miss>1?"es":""}</b> from the last 7 days still need${miss>1?"":"s"} attendance.</p>`:""}<button class="btn ${miss?"main":""}" data-act="tab" data-id="att">Open attendance</button></div><div class="acts"><button class="act" data-form="news"${one}>${icon("bell","a")}Post a notice</button><a class="act" href="#week"${one}>${icon("edit")}Change or cancel a class</a><button class="act" data-form="add"${one} data-date="${clamp(add(t,1))}">${icon("plus","t")}Add a class</button><button class="act" data-form="exam">${icon("exam","s")}Add an exam</button><button class="act" data-form="off">${icon("off","a")}Add a day off</button><button class="act" data-act="tab" data-id="settings">${icon("edit")}School dates and names</button></div>${msgBox(gs)}</div>
 ${notes.length?`<div class="box"><h2>Notices showing now</h2><ul class="plain">${notes.map(([id,n])=>`<li class="head"><span><b>${n.g==="all"?"Whole class":esc(n.g)}:</b> ${esc(n.text)}</span><button class="btn small" data-act="unnews" data-id="${esc(id)}">Remove</button></li>`).join("")}</ul></div>`:""}
 <div class="box"><div class="head"><h2>Next things to do</h2><button class="btn" data-act="tab" data-id="todo">See all (${open.length})</button></div>${open.length?`<div>${open.slice(0,3).map(taskRow).join("")}</div>`:"<p>Everything is done.</p>"}</div>`;
   },
@@ -589,7 +618,7 @@ ${notes.length?`<div class="box"><h2>Notices showing now</h2><ul class="plain">$
     return `${named.length?`<p class="lead">Tap a class, then tap who is absent.</p>`:""}${none.length?`<div class="note"><h2>${named.length?"Some groups have no names yet":"Add the names first"}</h2><p>Paste them once, one name per line. Then you mark who is absent with one tap.</p><div class="row">${none.map(g=>`<button class="btn main" data-form="roster" data-g="${esc(g)}">Add names of ${esc(g)}</button>`).join("")}</div></div>`:""}
 <div class="head"><h2>${long(m).replace("Monday ","")} to ${long(add(m,6)).replace("Sunday ","")}</h2><div class="swap"><button class="btn" data-act="aweek" data-n="-7">‹ Before</button>${m!==now?`<button class="btn" data-act="aweek0">Latest</button>`:""}<button class="btn" data-act="aweek" data-n="7">After ›</button></div></div>
 ${days.length?`<div class="days">${days.map(([d,l])=>`<div class="box"><h3>${WD[wd(d)]}<small>${+d.slice(8)} ${MO[+d.slice(5,7)-1]}</small></h3><div>${l.map(sesRow).join("")}</div></div>`).join("")}</div>`:`<p class="free">No classes this week. ${esc(status(m).n)}.</p>`}
-${named.length?`<div class="box"><div class="head"><h2>Students${many?"":` in ${esc(gs[0])}`} (${st.list.length})</h2><div class="swap"><button class="btn" data-act="recap" data-id="${semester()}">Semester recap</button>${many?"":`<button class="btn" data-form="roster" data-g="${esc(gs[0])}">Edit names</button>`}</div></div><p class="mut">${st.n?`From ${st.n} class${st.n>1?"es":""} with attendance this semester.`:"No attendance taken yet this semester."}${home()?" Students need 70% of the practicals. The limit is counted from the timetable.":""}</p><div class="stu">${st.list.map(p=>{const w=p.lim[0],n=p.m.length,[c,t]=w&&w.left<0?["bad","Over the limit"]:w&&w.left===0?["bad","At the limit"]:n?["some",`${n} missed`]:["ok",st.n?"None missed":"No data"];
+${named.length?`<div class="box"><div class="head"><h2>Students${many?"":` in ${esc(gs[0])}`} (${st.list.length})</h2><div class="swap"><button class="btn" data-act="recap" data-id="${semester()}">Semester recap</button><button class="btn" data-act="attfile">Download the list</button>${many?"":`<button class="btn" data-form="roster" data-g="${esc(gs[0])}">Edit names</button>`}</div></div><p class="mut">${st.n?`From ${st.n} class${st.n>1?"es":""} with attendance this semester.`:"No attendance taken yet this semester."}${home()?" Students need 70% of the practicals. The limit is counted from the timetable.":""}</p><div class="stu">${st.list.map(p=>{const w=p.lim[0],n=p.m.length,[c,t]=w&&w.left<0?["bad","Over the limit"]:w&&w.left===0?["bad","At the limit"]:n?["some",`${n} missed`]:["ok",st.n?"None missed":"No data"];
       return n?`<details id="dt-p-${esc(p.id)}"><summary><span>${esc(p.name)}${many?` <span class="mut sm">${esc(p.g)}</span>`:""}</span><i class="tag ${c}" style="font-style:normal">${t}</i></summary>${p.lim.map(l=>`<p class="${l.left<=0?"warn":""}">${esc(l.name)} practicals: ${l.n} missed, ${l.left<0?"over the 30% limit":l.left?`can miss ${l.left} more`:"cannot miss any more"}.</p>`).join("")}<ul style="margin-top:12px">${p.m.map(a=>`<li>${short(a.date)}, ${esc(a.title)}${a.type?`, ${esc(a.type.toLowerCase())}`:""}</li>`).join("")}</ul></details>`:`<div class="head" style="padding:6px 20px"><span>${esc(p.name)}${many?` <span class="mut sm">${esc(p.g)}</span>`:""}</span><i class="tag ${st.n?c:""}" style="font-style:normal">${t}</i></div>`}).join("")}</div></div>`:""}<p class="sm mut">Only group leaders can see names and absences.</p>`;
   },
   todo(open,tl){
@@ -608,12 +637,12 @@ ${mode==="site"?`<div class="box"><h2>Your account</h2><p>Signed in as <b>${esc(
 function vLeader(){
   if(!edit){$("v-leader").innerHTML=`<h1>Group leader</h1><p class="lead">This page is for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn main" data-form="signin">Sign in</button>`:""}<div style="max-width:640px">${msgBox([grp()])}</div>`;return}
   const tl=allTasks(),open=tl.filter(x=>!x.done),n=untaken(scope()).length,tab=leaderTabs[V.tab]?V.tab:"home";
-  $("v-leader").innerHTML=`<div><h1>Leader dashboard</h1><p class="lead who1">${leaderName()?`<b>${esc(leaderName())}</b>, leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Change</button>`:`Leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Add your name</button>`}</p></div><div class="tabs" role="group" aria-label="Dashboard">${[["home","Overview"],["att","Attendance",n],["todo","To do",open.length],["settings","Settings"]].map(([k,l,c])=>`<button data-act="tab" data-id="${k}" id="tab-${k}" aria-pressed="${k===tab}">${l}${c&&!phone.matches?`<i>${c}</i>`:""}</button>`).join("")}</div>${(tab==="home"||tab==="att")&&groups().length>1?`<div class="swap" role="group" aria-label="Who">${[["","Whole class"],...groups().map(g=>[g,g])].map(([k,l])=>`<button class="btn" data-act="agrp" data-id="${esc(k)}" aria-pressed="${k===(groups().includes(V.ag)?V.ag:"")}">${esc(l)}</button>`).join("")}</div>`:""}${leaderTabs[tab](open,tl)}`;
+  $("v-leader").innerHTML=`<div><h1>Leader dashboard</h1><p class="lead who1">${leaderName()?`<b>${esc(leaderName())}</b>, leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Change</button>`:lead?`Leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Add your name</button>`:`${esc(cls().name)}. No leader name yet. <button class="btn small" data-form="leader">Add it</button>`}</p></div><div class="tabs" role="group" aria-label="Dashboard">${[["home","Overview"],["att","Attendance",n],["todo","To do",open.length],["settings","Settings"]].map(([k,l,c])=>`<button data-act="tab" data-id="${k}" id="tab-${k}" aria-pressed="${k===tab}">${l}${c&&!phone.matches?`<i>${c}</i>`:""}</button>`).join("")}</div>${(tab==="home"||tab==="att")&&groups().length>1?`<div class="swap" role="group" aria-label="Who">${[["","Whole class"],...groups().map(g=>[g,g])].map(([k,l])=>`<button class="btn" data-act="agrp" data-id="${esc(k)}" aria-pressed="${k===(groups().includes(V.ag)?V.ag:"")}">${esc(l)}</button>`).join("")}</div>`:""}${leaderTabs[tab](open,tl)}`;
 }
 
 const account=()=>mode!=="site"?"":`<div class="note" id="account"><h2>Your account</h2>${auth?`<p>You are signed in as <b>${esc(auth.m||"")}</b>. Your group and choices are saved for all your devices.</p><button class="btn" data-act="signout">Sign out</button>`:`<p>You do not need one. With an account, your group and your choices are the same on your phone and your computer.</p><div class="row"><button class="btn main" data-form="signup">Make an account</button><button class="btn" data-form="signin">Sign in</button>${gBtn()}</div>`}</div>`;
 /* ---------- my dashboard: one page for each person, the leader too ---------- */
-const myName=()=>V.name||(edit?leaderName():""),face=()=>{const n=myName()||(auth?.m||"");return n?esc([...n][0].toUpperCase()):`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg>`};
+const myName=()=>V.name||(lead&&!V.as?leaderName():""),face=()=>{const n=myName()||(auth?.m||"");return n?esc([...n][0].toUpperCase()):`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg>`};
 function vMe(){
   const t=today(),p=roParts(new Date()),now=`${p.hour}:${p.minute}`,left=x=>!x.off&&(x.date>t||!x.s||(x.e||x.s)>now),live=d=>items(d).filter(left);
   let nd=null;for(let i=0,d=t;i<200&&!nd;i++,d=add(d,1))if(live(d).length)nd=d;
@@ -623,9 +652,9 @@ function vMe(){
     if(!subs.has(x.title))subs.set(x.title,{x,pr:0,l:0,next:null});const s=subs.get(x.title),pr=x.type==="Practical";if(pr)s.pr++;if(left(x)&&x.date>=t){s.l++;s.next||=x}}
   const when=x=>`${x.date===t?"Today":x.date===add(t,1)?"Tomorrow":long(x.date)}${x.s?`, ${x.s}`:""}`,todo=edit?untaken(groups()).length:0;
   $("v-me").innerHTML=`<div class="me1"><span class="ava">${face()}</span><div><h1>${myName()?`Hello, ${esc(myName())}`:"My dashboard"}</h1><p class="lead">${esc(cls().name)}, group ${esc(grp())} <button class="btn small" id="myname" data-form="me">${V.name?"Change my name":"Add my name"}</button></p></div></div>
-${auth||mode!=="site"?"":account()}
+${auth||mode!=="site"?"":account()}${byeBox()}
 <div class="nums"><div><b>${wk.length}</b>${wk.length===1?"class":"classes"} left this week</div><div><b>${ex.length}</b>${ex.length===1?"exam":"exams"} to come</div><div><b>${ex[0]?diff(t,ex[0].date)||"Today":"None"}</b>${ex[0]?diff(t,ex[0].date)?`${diff(t,ex[0].date)===1?"day":"days"} until ${esc(ex[0].title)}`:esc(ex[0].title)+" exam":"exam planned"}</div></div>
-${edit?`<div class="box"><div class="head"><h2>You are the group leader</h2><a class="btn main" href="#leader">Open the leader dashboard</a></div><p>${todo?`<b>${todo}</b> ${todo===1?"class":"classes"} of the last 7 days still need${todo===1?"s":""} attendance.`:"Attendance is up to date for the last 7 days."}</p></div>`:""}
+${admin&&!V.as?`<div class="box"><div class="head"><h2>You are the admin</h2><a class="btn main" href="#admin">Open the admin page</a></div><p>Every class, every leader dashboard and all accounts.</p></div>`:""}${edit?`<div class="box"><div class="head"><h2>${lead?"You are the group leader":`Leader dashboard of ${esc(cls().short)}`}</h2><a class="btn main" href="#leader">Open the leader dashboard</a></div><p>${todo?`<b>${todo}</b> ${todo===1?"class":"classes"} of the last 7 days still need${todo===1?"s":""} attendance.`:"Attendance is up to date for the last 7 days."}</p></div>`:""}
 <div class="two"><div class="box"><h2>${nx?.exam?"My next exam":"My next class"}</h2>${nx?`<p class="lead"><b>${when(nx)}</b></p><h3>${esc(nx.title)}</h3><p>${esc(where(nx))}</p><div class="row">${go(nx.place)}<a class="btn" href="#week">See my week</a></div>`:"<p>Nothing planned yet.</p>"}</div>
 <div class="box"><h2>Notes for the next 7 days</h2>${nt.length?nt.map(n=>`<p class="dn"><b>${short(n.date)}${n.s?", "+n.s:""}:</b> ${esc(n.text)}</p>`).join(""):"<p>No notes from your group leader.</p>"}</div></div>
 <div class="box"><div class="head"><h2>My courses, semester ${semester()}</h2><button class="btn" data-act="mine">Choose my classes</button></div>${subs.size?`<ul class="subs">${[...subs.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,s])=>{const e=s.x.subj?ex.filter(e=>e.subj===s.x.subj):[];return `<li><b>${esc(k)}</b>${optTag(s.x)}<br>${s.next?`Next: ${when(s.next)}. ${s.l} ${s.l===1?"class":"classes"} left.`:"No more classes this semester."}${e.length?`<br>${e.map(e=>`${esc(e.title)} exam: ${long(e.date)}${e.s?`, ${e.s}`:""}`).join("<br>")}`:""}${home()&&s.pr&&!s.x.mine?`<br><span class="mut">You can miss ${Math.floor(s.pr*.3)} of the ${s.pr} practicals (70% rule).</span>`:""}</li>`}).join("")}</ul>`:`<p>${semester()===2?"The new timetable is not out yet.":"No classes yet."}</p>`}${V.hide.length?`<p class="sm mut">You took some classes out of your schedule. They are not counted here.</p>`:""}</div>
@@ -641,9 +670,9 @@ function vGuide(){
   ["pass",`How do I get into ${files().UP[0]}?`,`<p>You need <b>${files().UP[1]} credits</b> in total by <b>20 September</b>. You get credits when you pass an exam.</p><p>Physical Education and optional subjects do not count.</p><p>Not enough? You can ask to extend your studies, but only twice in all 6 years.</p>`],
   ["codes","What do E, C and V mean?",`<p><b>E</b> is a big exam in the exam session.</p><p><b>C</b> is a smaller exam near the end of classes, for example Romanian.</p><p><b>V</b> means you are marked during the semester${cls().id===HOME.id?", for example in Deontology":""}.</p>`],
   ["who","Who can I ask?",`<p><b>First:</b> your group leader.</p><p><b>Then the secretariat</b>, Strada Gheorghe Petrașcu 67A:<br>Monday 12:00 to 14:00<br>Wednesday 10:00 to 12:00<br>Thursday 12:00 to 14:00<br>${mail}<br><a href="tel:+40213161646">+40 21 316 16 46</a></p>${files().TUTOR||""}`],
-  ["later","What about the years after that?",`<p><b>Credits you need:</b> ${files().UP[2]}.</p><p><b>Final thesis:</b> you upload it only once, from your university email. At most 50% may match other texts on the first check, and 5% on the second.</p>`]];
+  ["later","What about the years after that?",`${files().UP[2]?`<p><b>Credits you need:</b> ${files().UP[2]}.</p>`:""}<p><b>Final thesis:</b> you upload it only once, from your university email. At most 50% may match other texts on the first check, and 5% on the second.</p>`]];
   Q.unshift(["mine","I don't need all the classes",`<p>If you already passed a subject, take its lectures, practicals or exams out of your own schedule. You can put them back any time.</p><p>If you repeat a class from another year, you can add it there too. Only you see it.</p><p><button class="btn main" data-act="mine">Choose my classes</button></p>`]);
-  if(!home())Q.splice(0,Q.length,["ill","I am ill. What do I do?","<p>Tell your group leader first. Then ask your faculty what paper you need.</p>"],["who","Who can I ask?","<p>Ask your group leader.</p>"]);
+  if(home()&&!files().UP.length)for(const k of["later","pass"])Q.splice(Q.findIndex(x=>x[0]===k),1);if(!home())Q.splice(0,Q.length,["ill","I am ill. What do I do?","<p>Tell your group leader first. Then ask your faculty what paper you need.</p>"],["who","Who can I ask?","<p>Ask your group leader.</p>"]);
   $("v-guide").innerHTML=`<div><h1>What do you need help with?</h1><p class="lead">Tap a question.</p></div>${next?`<div class="note"><p><b>Next payment:</b> ${+next[0].slice(8)} ${MO[+next[0].slice(5,7)-1]}, ${inDays(diff(t,next[0]))}.</p></div>`:""}
 <div class="qs">${Q.map(q=>`<details id="dt-${q[0]}"><summary>${q[1]}</summary>${q[2]}</details>`).join("")}</div>
 ${home()?`<p class="sm mut">Prices are from the <a href="${SRC.fees}" target="_blank" rel="noopener">2026-2027 fee list</a>. The other rules are from the 2025-2026 student guide. Check with the secretariat before you pay.</p>`:""}
@@ -684,11 +713,14 @@ const forms={
  off:a=>({t:"Add a day off",b:inp("date","Date",a.date,`type=date required min=${FIRST} max=${LAST}`)+inp("n","Why","No classes","required maxlength=80"),go:v=>save("settings","off",{...data.settings.off,[v.date]:v.n})}),
  signin:()=>({t:"Sign in",ok:"Sign in",b:gBtn()+inp("email","Email","","type=email required autocomplete=username")+inp("password","Password","","type=password required autocomplete=current-password")+`<p class="sm mut">Forgot your password? Ask your group leader to reset it.</p>`,
    go:v=>{enter(()=>token({email:v.email,password:v.password},"password"),e=>e?.code==="email_not_confirmed"?"Open the email we sent you and confirm your address first.":e?.status===429?"Too many tries. Wait a few minutes.":e?.status?"Wrong email or password.":"No connection. Try again.");return"Signing in…"}}),
- signup:()=>({t:"Make an account",ok:"Make my account",b:gBtn()+inp("email","Email","","type=email required autocomplete=username")+inp("password","New password, 8 letters or more","","type=password required minlength=8 autocomplete=new-password")+`<p class="sm mut">Use a password that you do not use anywhere else. We keep your email, your group and your choices. Nobody in the class can see them. To delete your account, ask your group leader.</p>`,
+ signup:()=>({t:"Make an account",ok:"Make my account",b:gBtn()+inp("email","Email","","type=email required autocomplete=username")+inp("password","New password, 8 letters or more","","type=password required minlength=8 autocomplete=new-password")+`<p class="sm mut">Use a password that you do not use anywhere else. We keep your email, your group and your choices. Your classmates cannot see them. The admin of this site can see your email, class and group, and can delete your account if you ask. After Year VI your account is deleted by itself, 3 months after the school year ends.</p>`,
    go:v=>{enter(()=>signUp(v),e=>e?.done?"Almost done. Open the email we sent you, confirm your address, then sign in.":e?.code==="user_already_exists"?"This email already has an account. Sign in instead.":e?.code==="weak_password"?"This password is too easy. Choose a longer one.":e?.code==="email_address_not_authorized"?"New accounts are not open yet. You can use the site without one.":e?.status===429?"Too many new accounts right now. Try again later.":e?.status?"This did not work. Check your email address.":"No connection. Try again.");return"One moment…"}}),
  task:()=>({t:"Add a task",b:inp("title","What needs doing","","required maxlength=140")+inp("due","By","","type=date")+inp("note","Details","","maxlength=300"),go:v=>save("tasks","x"+newId(),{...v,done:false})}),
  news:a=>({t:"Post a notice",b:F("text","Notice",`<textarea id="f-text" name="text" required maxlength="1000" style="min-height:110px"></textarea>`)+`<div class="grid2">${sel("g","For",GR(),a.g||"all")+inp("until","Show until",clamp(add(today(),7)),"type=date")}</div>`,go:v=>save("news","x"+newId(),v)}),
  me:()=>({t:"Your name",b:inp("name","Name",V.name,"maxlength=40 autocomplete=given-name")+`<p class="sm mut">Only you see it.</p>`,go:v=>{pref("name",v.name.trim());render()}}),
+ account:a=>{const x=accounts?.find(k=>k.uid===a.id);return x&&{t:x.email,b:`<fieldset class="chk"><legend>Leader of</legend>${CLASSES.map(c=>`<label class="row"><input type="checkbox" class="cb" name="l-${esc(c.id)}" ${x.leads.includes(c.id)?"checked":""}>${esc(c.short)}</label>`).join("")}</fieldset><p class="sm mut">A leader can change the schedule and take attendance in that class.</p>${x.admin?"":`<p><button type="button" class="btn red" data-form="delacc" data-id="${esc(x.uid)}">Delete this account</button></p>`}`,
+   go:v=>{for(const c of CLASSES){const on=!!v["l-"+c.id];if(on!==x.leads.includes(c.id))adminDo("schedule_set_leader",{p_uid:x.uid,p_cls:c.id,p_on:on},"Saved.")}}}},
+ delacc:a=>{const x=accounts?.find(k=>k.uid===a.id);return x&&{t:"Delete this account?",ok:"Delete it",b:`<p><b>${esc(x.email)}</b></p><p>The account, its group and its choices are deleted. This cannot be undone.</p>`,go:()=>void adminDo("schedule_delete_account",{p_uid:x.uid},"Account deleted.")}},
  leader:()=>({t:"Name of the group leader",b:inp("name","Name",leaderName(),"maxlength=80 autocomplete=name")+`<p class="sm mut">Only the leaders of ${esc(cls().short)} can see it.</p>`,go:v=>save("roster","leader",v.name.trim()?{name:v.name.trim()}:null)}),
  roster:a=>{const g=a.g||scope()[0],old=people(g);return{t:`Names in ${g}`,b:F("names","One name per line",`<textarea id="f-names" name="names">${esc(old.map(p=>p.name).join("\n"))}</textarea>`)+`<p class="sm mut">Only group leaders can see names and absences. If you remove a name, its absences are hidden too.</p>`,go:v=>{const want=[...new Set(v.names.split("\n").map(s=>s.trim().slice(0,80)).filter(Boolean))];
    for(const p of old)if(!want.includes(p.name))save("roster",p.id,null);
@@ -718,14 +750,14 @@ function openItem(kind,id,date){
   const x=items(date).find(i=>kind==="exam"?i.exam&&i.id===id:!i.exam&&i.sid===id)||(kind==="exam"&&exams(1).filter(e=>e.id===id).map(e=>({...e,exam:1,title:e.title+" exam",type:"Exam",prof:SUBJ[e.subj]?.[2]||""}))[0]);
   if(!x)return;const p=PLACES[x.place],b=esc(x.bid||""),at=`data-id="${b}" data-date="${x.od}"`,ch=data.changes[x.ck];
   $("dlg").innerHTML=`<h2 id="dlgt" class="${x.off?"off":""}">${esc(x.title)}</h2><p>${esc(x.mine?x.type:KIND[x.type]||x.type)}${x.off?"<br><b>Cancelled</b>":""}<br><b>${long(x.date)}, ${esc(time(x))}</b></p>${needTag(x)||optTag(x)?`<p class="row">${optTag(x)}${needTag(x)}</p>`:""}
-<p><b>${x.online?"Online, from home":esc(x.room||"Room not known yet")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"||x.by?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(how(x.fmt))}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.wk==="odd"||x.wk==="even"?"<p>Every 2 weeks.</p>":x.wk&&plain(x)?`<p>${plain(x)}</p>`:""}${x.od&&x.od!==x.date?`<p>Moved here from ${short(x.od)}.</p>`:""}
+<p><b>${x.online?"Online, from home":esc(x.room||"Room not known yet")}</b>${p?`<br>${esc(p.n)}<br>${esc(p.a)}`:""}</p>${x.prof?`<p>${esc(x.prof)}${x.exam||x.type==="Lecture"||x.by?"":" <span class='mut'>(course professor, the practical may be led by someone else)</span>"}</p>`:""}${x.fmt?`<p>${esc(how(x.fmt))}</p>`:""}${x.warn?`<p class="warn">${esc(x.warn)}</p>`:""}${x.info?`<p class="mut">${esc(x.info)}</p>`:""}${x.note?`<p>Note: ${esc(x.note)}</p>`:""}${x.wk==="odd"||x.wk==="even"?"<p>Every 2 weeks.</p>":span(x.wk)?`<p>${weeksOf(x.wk)}${weekNo(x.date)?`. This is week ${weekNo(x.date)}`:""}.</p>`:x.wk&&plain(x)?`<p>${plain(x)}</p>`:""}${x.od&&x.od!==x.date?`<p>Moved here from ${short(x.od)}.</p>`:""}
 <div class="row">${onMap(x.place)?`<button class="btn" data-place="${x.place}">Show on map</button>`:""}${go(x.place)}${x.mine?"":`<button class="btn" data-act="hide" data-id="${esc(x.subj?`${x.subj}|${x.exam?"Exam":x.ot||x.type}`:x.exam?x.id:x.like||x.bid)}" data-name="${esc(x.subj?`${SUBJ[x.subj][0]} ${(x.exam?"exams":PART[x.type]||"classes").toLowerCase()}`:x.title)}">I don't need ${x.subj?`these ${x.exam?"exams":(PART[x.type]||"classes").toLowerCase()}`:"this"}</button>`}</div>
 ${x.mine?`<div class="row tools"><button class="btn" data-form="mine" data-id="${esc(x.bid.slice(3))}">Change it</button><button class="btn" data-act="delmine" data-id="${esc(x.bid.slice(3))}">Delete it</button></div>`:""}${edit&&!x.mine?`<div class="row tools"><b style="width:100%">Group leader${x.exam?"":`. Changes are for ${esc(forWhom(x))}`}</b>${needs(x)?`<div class="aq" role="group" aria-label="Is attendance taken?"><span>Is attendance taken in this class?</span>${[["yes","Yes"],["no","No"],["unknown","Not known"]].map(([v,l])=>`<button class="btn small" data-act="attq" data-id="${b}" data-v="${v}" data-sid="${esc(id)}" data-date="${date}" aria-pressed="${needs(x)===v}">${l}</button>`).join("")}</div><div class="aq" role="group" aria-label="Is it optional?"><span>Is this class optional?</span>${[[1,"Yes"],[0,"No"]].map(([v,l])=>`<button class="btn small" data-act="optq" data-id="${b}" data-v="${v}" data-sid="${esc(id)}" data-date="${date}" aria-pressed="${optional(x)===!!v}">${l}</button>`).join("")}</div>`:""}${!x.exam&&!x.off&&x.type!=="Appointment"&&date<=today()?`<button class="btn main" data-act="att" data-id="${esc(id)}" data-date="${date}" data-g="${esc(ofGroups(x).join("|"))}">Mark who is absent</button>`:""}${!x.exam&&!x.off&&!x.online?`<button class="btn" data-act="online" data-id="${esc(id)}" data-date="${date}">Online this day</button>`:""}${x.exam?`<button class="btn" data-form="exam" data-id="${esc(x.id)}">Change details</button><button class="btn" data-act="goneExam" data-id="${esc(x.id)}">Remove this exam</button>`:`${x.off||(x.add&&!x.weekly)?"":`<button class="btn" data-form="edit" data-id="${esc(id)}" data-date="${date}">Change or move this day</button>`}${x.off?"":`<button class="btn" data-form="cnote" data-id="${esc(id)}" data-date="${date}">${x.note?"Change the note":"Add a note"}</button>`}${ch?`<button class="btn" data-act="restore" data-id="${esc(x.ck)}">Undo the change</button>`:""}${x.off?"":`<button class="btn" data-act="cancel" data-id="${esc(x.ck)}">Cancel this day</button>`}<button class="btn" data-form="base" ${at}>${x.add&&!x.weekly?"Change it":"Change every week"}</button><button class="btn" data-form="often" ${at}>How often</button>${x.base?`<button class="btn" data-act="restore" data-id="${b}">Undo the last weekly change</button>`:""}${x.add&&!x.weekly?`<button class="btn" data-act="drop" data-id="${b}">Delete it</button>`:`<button class="btn" data-act="goneBase" ${at}>Remove from this week on</button>`}`}</div>`:""}
 <button class="btn" data-act="close">Close</button>`;
   if(!$("dlg").open)$("dlg").showModal();
 }
 
-const welcome=()=>{if(edit){location.hash="leader";toast("You can edit now.")}else toast("You are signed in.")};
+const welcome=()=>{if(admin&&!asks()){location.hash="admin";toast("You are signed in as admin.")}else if(edit){location.hash="leader";toast("You can edit now.")}else toast("You are signed in.")};
 const enter=(f,say)=>f().then(loadMe).then(()=>pull().catch(()=>{})).then(()=>{close();render();welcome()}).catch(e=>{const f=$("ferr");if(f){f.textContent=say(e);f.hidden=false}});
 
 /* ---------- calendar file ---------- */
@@ -754,34 +786,55 @@ async function saveIcs(){
   try{await dl.save({filename:name,data:txt});V.saved=1;render()}catch(e){if(e?.code!=="declined")toast("The file could not be saved here. Try from a browser on a computer.")}
 }
 
+/* ---------- admin: every class and every account ---------- */
+/* Another class is on screen: forget what was loaded and read that class. */
+function swapped(){V.ag="";V.wg="";V.aw=null;V.msg=null;lead=false;edit=!!admin;for(const c in data)data[c]={};pull().catch(()=>toast("Class changes could not be loaded. Try again."))}
+/* The admin looks at another class. Their own class and group stay as they are. */
+function leaveAs(id=""){if(V.as===id)return;V.as=id;V.asg="";V.pick=0;if(auth)swapped()}
+const rpc=async(f,body={})=>{await fresh();const r=await api("/rest/v1/rpc/"+f,{method:"POST",body:JSON.stringify(body)});if(!r.ok)throw 0;return r.status===204?null:r.json().catch(()=>null)};
+const loadAccounts=()=>rpc("schedule_accounts").then(l=>{accounts=l||[];if(V.view==="admin"&&!$("dlg").open)render()}).catch(()=>{accounts||=[];toast("The accounts could not be loaded. Try again.")});
+const adminDo=(f,body,ok)=>rpc(f,body).then(()=>{toast(ok);return loadAccounts()}).then(()=>pull()).catch(()=>toast("Not saved. Check your connection and try again."));
+function vAdmin(){
+  if(!admin){$("v-admin").innerHTML=`<h1>Admin</h1><p class="lead">This page is only for the admin of the site.</p>${mode==="site"&&!auth?`<button class="btn main" data-form="signin">Sign in</button>`:""}`;return}
+  if(!accounts){accounts=[];loadAccounts()}
+  const lw=V.q||"",list=accounts.filter(a=>`${a.email} ${classOf(a.cls)?.short||""} ${a.grp||""}`.toLowerCase().includes(lw.toLowerCase())),leads=id=>accounts.filter(a=>a.leads.includes(id));
+  $("v-admin").innerHTML=`<div><h1>Admin</h1><p class="lead">You can open and change every class, and see every account.</p></div>
+<div class="grid3">${CLASSES.map(c=>{const l=leads(c.id),n=accounts.filter(a=>a.cls===c.id).length;return `<div class="box"><h2>${esc(c.short)}</h2><p>${n} ${n===1?"account":"accounts"}<br>${l.length?`Leader: ${l.map(a=>esc(a.email)).join(", ")}`:`<span class="warn">No leader yet</span>`}</p><button class="btn main" data-as="${esc(c.id)}">Open ${esc(c.short)}</button></div>`}).join("")}</div>
+<div class="box"><h2>Accounts (${accounts.length})</h2><p class="mut">Only you see this list. Choose a person to make them a leader.</p>${accounts.length>8?`<input id="aq" type="search" placeholder="Find an email, a year or a group" aria-label="Find an account" value="${esc(lw)}" autocomplete="off">`:""}<ul class="plain" id="acc">${list.map(a=>`<li class="head"><span class="acc"><b>${esc(a.email)}</b><br><span class="mut sm">${esc([a.cls?classOf(a.cls)?.short||a.cls:"No class chosen",a.grp,a.seen&&"last sign-in "+short(a.seen)].filter(Boolean).join(", "))}</span>${a.admin?` <i class="tag ok">Admin</i>`:""}${a.leads.map(k=>` <i class="tag">Leader of ${esc(classOf(k)?.short||k)}</i>`).join("")}</span><button class="btn" data-form="account" data-id="${esc(a.uid)}">Change</button></li>`).join("")||"<li>Nobody found.</li>"}</ul></div>`;
+}
+document.addEventListener("input",e=>{if(e.target.id==="aq"){V.q=e.target.value;const p=e.target.selectionStart;render();$("aq")?.setSelectionRange(p,p)}});
+
 /* ---------- wiring ---------- */
 const themeName=()=>{const n=document.documentElement.dataset.theme==="dark"?"Light mode":"Dark mode",b=$("theme");b.setAttribute("aria-label",n);b.title=n;b.querySelector("span").textContent=n};themeName();
-const views={year:vYear,day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,me:vMe,leader:vLeader};
+const views={year:vYear,day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,me:vMe,leader:vLeader,admin:vAdmin};
 const menu=on=>{const r=document.documentElement;if(on===r.classList.contains("open"))return;r.classList.toggle("open",on);$("menu").setAttribute("aria-expanded",on);for(const x of[document.querySelector("body>header"),document.querySelector("main")])x.inert=on;$(on?"shut":"menu").focus({preventScroll:true})};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")menu(false)});phone.addEventListener("change",()=>menu(false));$("nav").addEventListener("click",e=>{if(e.target.closest("a"))menu(false)});
 function chrome(){
-  const pick=!groups().includes(V.grp)||V.pick;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").innerHTML=V.grp?`Group ${esc(V.grp)}<i style="font-style:normal"> (change)</i>`:"";$("grp").hidden=pick;$("side").hidden=pick;$("me").hidden=pick;document.body.classList.toggle("nogrp",!!pick);$("cls2").textContent=cls().short;$("ava").innerHTML=face();V.view==="me"?$("me").setAttribute("aria-current","page"):$("me").removeAttribute("aria-current");$("editTab").hidden=!edit;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
+  const pick=V.as?!!V.pick:!groups().includes(V.grp)||V.pick||asks();$("asbar").hidden=!V.as;$("asname").textContent=`${cls().short}, group ${grp()}`;$("admTab").hidden=!admin;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").innerHTML=V.grp||V.as?`Group ${esc(V.as?grp():V.grp)}<i style="font-style:normal"> (change)</i>`:"";$("grp").hidden=pick;$("side").hidden=pick;$("me").hidden=pick;document.body.classList.toggle("nogrp",!!pick);$("cls2").textContent=cls().short;$("ava").innerHTML=face();V.view==="me"?$("me").setAttribute("aria-current","page"):$("me").removeAttribute("aria-current");$("editTab").hidden=!edit;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
   for(const x of document.querySelectorAll("nav a"))x.hash==="#"+(V.view==="leader"&&!edit?"guide":V.view==="year"?"week":V.view)?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current");
   for(const k in views)$("v-"+k).hidden=pick||k!==V.view;return pick;
 }
 function render(){
   const f=document.activeElement,typing=f?.id==="msgt"&&V.view==="leader";
   if(drag?.on){drag.late=1;return}if(chrome())return vPick();if(typing){render.late=1;return}
-  const id=f?.id,op=[...document.querySelectorAll("details[open]")].map(x=>x.id);views[V.view]();for(const i of op)$(i)?.setAttribute("open","");if(id&&!$("dlg").open)$(id)?.focus?.({preventScroll:true});
+  const id=f?.id,op=[...document.querySelectorAll("details[open]")].map(x=>x.id);stale()&&["day","week","year","exams","leader"].includes(V.view)?soon():views[V.view]();for(const i of op)$(i)?.setAttribute("open","");if(id&&!$("dlg").open)$(id)?.focus?.({preventScroll:true});
 }
 document.addEventListener("focusout",e=>{if(e.target.id==="msgt"&&render.late){render.late=0;setTimeout(()=>{if(!render.keep)render()},400)}});
 function route(){const h=location.hash.slice(1);menu(false);if(h==="week"&&V.view==="leader"&&groups().includes(V.ag))V.wg=V.ag;V.view=views[h]?h:"day";render();scrollTo(0,0)}
 addEventListener("hashchange",route);
 document.addEventListener("click",e=>{
   const tk=e.target;if(edit&&tk.dataset?.day&&tk.closest(".mv")){const x=tk.closest(".mv"),r=tk.getBoundingClientRect(),h=Math.floor((x.dataset.v?(e.clientY-r.top)/r.height:(e.clientX-r.left)/r.width)*x.dataset.n);return openSlot(tk.dataset.day,hm((+x.dataset.lo+Math.max(0,h))*60))}
-  const b=e.target.closest("[data-cls],[data-grp],[data-act],[data-form],[data-open],[data-place]");if(!b)return;const q=b.dataset,id=q.id;
-  if(q.cls){const same=q.cls===cls().id;V.cls=q.cls;mem.set("cls",q.cls);V.pick=1;if(!same){V.grp=null;V.ag="";V.wg="";V.aw=null;edit=false;for(const c in data)data[c]={};pull().catch(()=>toast("Class changes could not be loaded. Try again."))}render();return scrollTo(0,0)}
-  if(q.grp){V.cls=cls().id;mem.set("cls",V.cls);V.pick=0;pref("grp",q.grp);V.wg="";render();return scrollTo(0,0)}
+  const b=e.target.closest("[data-as],[data-cls],[data-grp],[data-act],[data-form],[data-open],[data-place]");if(!b)return;const q=b.dataset,id=q.id;
+  if(q.as){leaveAs(q.as===own1().id?"":q.as);location.hash==="#leader"?render():location.hash="leader";return scrollTo(0,0)}
+  if(q.cls){if(V.as){leaveAs(q.cls===own1().id?"":q.cls);V.pick=V.as?1:0;render();return scrollTo(0,0)}
+    const same=q.cls===cls().id;V.cls=q.cls;mem.set("cls",q.cls);V.pick=1;if(!same){V.grp=null;mem.set("grp",null);swapped()}render();return scrollTo(0,0)}
+  if(q.grp&&V.as){V.asg=q.grp;V.pick=0;V.wg="";render();return scrollTo(0,0)}
+  if(q.grp){V.cls=cls().id;mem.set("cls",V.cls);V.pick=0;const n=nowAY();if(V.ay<n){V.hide=[];V.own=[];mem.set("hide",[]);mem.set("own",[])}V.ay=n;mem.set("ay",n);V.done=0;mem.set("done",0);pref("grp",q.grp);V.wg="";render();return scrollTo(0,0)}
   if(q.open==="note")return openNote(id,q.date);if(q.open)return openItem(q.open,id,q.date);
   if(q.form)return openForm(q.form,{id,date:q.date,s:q.s,g:q.g,sid:q.sid,gs:q.gs?.split("|"),keep:q.sid&&sheet?[...sheet.absent]:null});
   if(q.place){if($("dlg").open)close();const go=()=>{big.focus(q.place);$("bigmap").scrollIntoView({block:"center"})};if(V.view==="map")go();else{location.hash="map";setTimeout(go,80)}return}
   const t=today();
-  ({menu(){menu(true)},shut(){menu(false)},regrp(){V.pick=1;render()},reclass(){V.pick=2;render()},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
+  ({attfile:attFile,back(){leaveAs();location.hash==="#admin"?render():location.hash="admin"},fin(){pref("done",V.ay);location.hash="me";render()},again(){V.done=0;V.pick=0;render()},menu(){menu(true)},shut(){menu(false)},regrp(){V.pick=1;render()},reclass(){V.pick=2;render()},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
     wk(){const m=V.week||thisWeek(),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.week=n;render()},wk0(){V.week=null;render()},
     hide(){takeOut(id,q.name)},mine(){openMine()},part(){flip(id);render();openMine()},allmine(){pref("hide",[]);render();openMine()},online(){close();const x=classes(q.date).find(c=>c.sid===id);if(x)change([[x.ck,dayDoc(x,x.date,{place:"online"})]],"Online on that day.")},optq(){save("settings","opt",{...data.settings.opt,[id]:q.v==="1"}).then(ok=>ok&&toast("Saved."));openItem("class",q.sid,q.date)},delmine(){close();const old=V.own;pref("own",old.filter(o=>o.id!==id));render();toast("Deleted from your schedule.",()=>{pref("own",old);render()})},attq(){save("settings","att",{...data.settings.att,[id]:q.v}).then(ok=>ok&&toast("Saved."));openItem("class",q.sid,q.date)},look(){pref("list",id?1:0);render()},
     goneBase(){close();const own=data.changes[id]?.k==="add"&&verAt(data.changes[id],q.date),end=add(monday(q.date),-1);change([[id,own?(own.date>end?null:{...data.changes[id],until:end}):evolve(id,{k:"gone"},q.date)]],"Removed from this week on.")},goneExam(){close();save("exams",id,files().EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){close();save("settings","off",{...data.settings.off,[id]:""})},
