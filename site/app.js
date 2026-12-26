@@ -92,19 +92,19 @@ async function fromGoogle(){
 }
 const gBtn=()=>google?`<button type="button" class="btn" data-act="google">Continue with Google</button>`:"";
 /* a signed-in person's own choices, readable only by them */
-const mine=()=>({cls:cls().id,grp:V.grp,hide:V.hide,own:V.own.map(({n,...o})=>o),hour:V.hour,list:V.list});
+const mine=()=>({cls:cls().id,grp:V.grp,hide:V.hide,own:V.own.map(({n,...o})=>o),hour:V.hour,list:V.list,name:V.name});
 async function loadMe(){
   if(!auth?.u)return;const r=await api("/rest/v1/schedule_users?select=data");if(!r.ok)return;const d=(await r.json())[0]?.data;
   const fresh1=V.own.filter(o=>o.n);if(!d){if(V.grp)saveMe();return}
   if(Array.isArray(d.own)||fresh1.length){V.own=[...(d.own||[]),...fresh1.filter(o=>!(d.own||[]).some(r=>r.id===o.id))].filter(o=>o&&typeof o.id==="string"&&isD(o.date)&&okT(o.s)&&okT(o.e)).map(({n,...o})=>o).slice(0,60);if(fresh1.length)setTimeout(saveMe)}
-  if(CLASSES.some(c=>c.id===d.cls))V.cls=d.cls;if(groups().includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>typeof k==="string"&&k.length<60).slice(0,100);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;
+  if(CLASSES.some(c=>c.id===d.cls))V.cls=d.cls;if(groups().includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>typeof k==="string"&&k.length<60).slice(0,100);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;if(typeof d.name==="string")V.name=d.name.slice(0,40);
   for(const[k,v]of Object.entries(mine()))mem.set(k,v);
 }
 async function saveMe(){if(!auth?.u)return;await fresh();if(auth)api("/rest/v1/schedule_users?on_conflict=uid",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({uid:auth.u,data:mine()})}).then(r=>{if(!r.ok)throw 0}).catch(()=>toast("Your choice is saved on this device only."))}
 const pref=(k,v)=>{V[k]=v;mem.set(k,v);saveMe()};
 let renewing;const fresh=()=>renewing||=renew().finally(()=>renewing=null);
 async function renew(){if(auth&&Date.now()>auth.x)try{await token({refresh_token:auth.r},"refresh_token")}catch(e){if(e.status)signOut()}}
-function signOut(){if(auth)api("/auth/v1/logout?scope=local",{method:"POST"}).catch(()=>{});auth=null;edit=false;V.own=[];mem.set("own",[]);mem.set("auth",null);for(const c of["tasks","roster","attendance"])data[c]={};render()}
+function signOut(){if(auth)api("/auth/v1/logout?scope=local",{method:"POST"}).catch(()=>{});auth=null;edit=false;V.own=[];mem.set("own",[]);V.name="";mem.set("name","");$("v-me").textContent="";mem.set("auth",null);for(const c of["tasks","roster","attendance"])data[c]={};render()}
 async function pull(){
   await fresh();
   const cr=await api("/rest/v1/schedule_classes?select=id,name,short,groups&order=name").catch(()=>0),cl=cr&&cr.ok?await cr.json():[],was=JSON.stringify(CLASSES);if(cl.length)CLASSES=cl;
@@ -129,7 +129,7 @@ async function site(){
 }
 
 /* ---------- schedule ---------- */
-const V={cls:mem.get("cls",""),view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),own:mem.get("own",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),tab:"home",ag:"",wg:"",aw:null,msg:null};
+const V={cls:mem.get("cls",""),view:"day",day:null,week:null,grp:mem.get("grp",null),hide:mem.get("hide",[]),own:mem.get("own",[]),hour:mem.get("hour","20:00"),list:mem.get("list",0),name:mem.get("name",""),tab:"home",ag:"",wg:"",aw:null,msg:null};
 const grp=()=>edit&&V.view==="week"&&groups().includes(V.wg)?V.wg:groups().includes(V.grp)?V.grp:groups()[0];
 const TYPES=["Lecture","Seminar","Practical","Appointment","Other"];
 const okT=t=>/^\d\d:\d\d$/.test(t||"")?t:"",place=k=>PLACES[k]?k:"",spot=c=>c.place==="online"?{online:1,place:"",room:""}:{online:0,place:place(c.place),room:String(c.room||"")},spotOf=x=>x.online?"online":x.place;
@@ -609,6 +609,25 @@ function vLeader(){
 }
 
 const account=()=>mode!=="site"?"":`<div class="note" id="account"><h2>Your account</h2>${auth?`<p>You are signed in as <b>${esc(auth.m||"")}</b>. Your group and choices are saved for all your devices.</p><button class="btn" data-act="signout">Sign out</button>`:`<p>You do not need one. With an account, your group and your choices are the same on your phone and your computer.</p><div class="row"><button class="btn main" data-form="signup">Make an account</button><button class="btn" data-form="signin">Sign in</button>${gBtn()}</div>`}</div>`;
+/* ---------- my dashboard: one page for each person, the leader too ---------- */
+const myName=()=>V.name||(edit?leaderName():""),face=()=>{const n=myName()||(auth?.m||"");return n?esc([...n][0].toUpperCase()):`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg>`};
+function vMe(){
+  const t=today(),p=roParts(new Date()),now=`${p.hour}:${p.minute}`,left=x=>!x.off&&(x.date>t||!x.s||(x.e||x.s)>now),live=d=>items(d).filter(left);
+  let nd=null;for(let i=0,d=t;i<200&&!nd;i++,d=add(d,1))if(live(d).length)nd=d;
+  const nx=nd&&live(nd)[0],sun=add(monday(t),6),wk=[];for(let d=t;d<=sun;d=add(d,1))wk.push(...live(d).filter(x=>!x.exam&&x.type!=="Appointment"));
+  const ex=exams().filter(x=>x.date>t||(x.date===t&&left(x))),[from,to]=semDays(semester()),subs=new Map(),nt=[0,1,2,3,4,5,6].flatMap(i=>notesOn(add(t,i),[grp()]));
+  for(let d=from;d<=to;d=add(d,1))for(const x of classes(d)){if(x.off||x.type==="Appointment")continue;
+    if(!subs.has(x.title))subs.set(x.title,{x,pr:0,l:0,next:null});const s=subs.get(x.title),pr=x.type==="Practical";if(pr)s.pr++;if(left(x)&&x.date>=t){s.l++;s.next||=x}}
+  const when=x=>`${x.date===t?"Today":x.date===add(t,1)?"Tomorrow":long(x.date)}${x.s?`, ${x.s}`:""}`,todo=edit?untaken(groups()).length:0;
+  $("v-me").innerHTML=`<div class="me1"><span class="ava">${face()}</span><div><h1>${myName()?`Hello, ${esc(myName())}`:"My dashboard"}</h1><p class="lead">${esc(cls().name)}, group ${esc(grp())} <button class="btn small" id="myname" data-form="me">${V.name?"Change my name":"Add my name"}</button></p></div></div>
+${auth||mode!=="site"?"":account()}
+<div class="nums"><div><b>${wk.length}</b>${wk.length===1?"class":"classes"} left this week</div><div><b>${ex.length}</b>${ex.length===1?"exam":"exams"} to come</div><div><b>${ex[0]?diff(t,ex[0].date)||"Today":"None"}</b>${ex[0]?diff(t,ex[0].date)?`${diff(t,ex[0].date)===1?"day":"days"} until ${esc(ex[0].title)}`:esc(ex[0].title)+" exam":"exam planned"}</div></div>
+${edit?`<div class="box"><div class="head"><h2>You are the group leader</h2><a class="btn main" href="#leader">Open the leader dashboard</a></div><p>${todo?`<b>${todo}</b> ${todo===1?"class":"classes"} of the last 7 days still need${todo===1?"s":""} attendance.`:"Attendance is up to date for the last 7 days."}</p></div>`:""}
+<div class="two"><div class="box"><h2>${nx?.exam?"My next exam":"My next class"}</h2>${nx?`<p class="lead"><b>${when(nx)}</b></p><h3>${esc(nx.title)}</h3><p>${esc(where(nx))}</p><div class="row">${go(nx.place)}<a class="btn" href="#week">See my week</a></div>`:"<p>Nothing planned yet.</p>"}</div>
+<div class="box"><h2>Notes for the next 7 days</h2>${nt.length?nt.map(n=>`<p class="dn"><b>${short(n.date)}${n.s?", "+n.s:""}:</b> ${esc(n.text)}</p>`).join(""):"<p>No notes from your group leader.</p>"}</div></div>
+<div class="box"><div class="head"><h2>My courses, semester ${semester()}</h2><button class="btn" data-act="mine">Choose my classes</button></div>${subs.size?`<ul class="subs">${[...subs.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,s])=>{const e=s.x.subj?ex.filter(e=>e.subj===s.x.subj):[];return `<li><b>${esc(k)}</b>${optTag(s.x)}<br>${s.next?`Next: ${when(s.next)}. ${s.l} ${s.l===1?"class":"classes"} left.`:"No more classes this semester."}${e.length?`<br>${e.map(e=>`${esc(e.title)} exam: ${long(e.date)}${e.s?`, ${e.s}`:""}`).join("<br>")}`:""}${home()&&s.pr&&!s.x.mine?`<br><span class="mut">You can miss ${Math.floor(s.pr*.3)} of the ${s.pr} practicals (70% rule).</span>`:""}</li>`}).join("")}</ul>`:`<p>${semester()===2?"The new timetable is not out yet.":"No classes yet."}</p>`}${V.hide.length?`<p class="sm mut">You took some classes out of your schedule. They are not counted here.</p>`:""}</div>
+${auth&&mode==="site"?account():""}`;
+}
 function vGuide(){
   const t=today(),next=files().INSTAL.find(x=>x[0]>=t),fee=n=>FEES[n][1],mail=`<a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a>`;
   const Q=[["ill","I am ill. What do I do?",`<ol class="steps"><li><span>Tell your group leader.</span></li><li><span>Get a medical certificate from the doctor.</span></li><li><span>Give it to the secretariat with a written request, <b>within 3 working days</b> after you are well.</span></li></ol><p>Late certificates are not accepted.</p>`],
@@ -625,7 +644,7 @@ function vGuide(){
   $("v-guide").innerHTML=`<div><h1>What do you need help with?</h1><p class="lead">Tap a question.</p></div>${next?`<div class="note"><p><b>Next payment:</b> ${+next[0].slice(8)} ${MO[+next[0].slice(5,7)-1]}, ${inDays(diff(t,next[0]))}.</p></div>`:""}
 <div class="qs">${Q.map(q=>`<details id="dt-${q[0]}"><summary>${q[1]}</summary>${q[2]}</details>`).join("")}</div>
 ${home()?`<p class="sm mut">Prices are from the <a href="${SRC.fees}" target="_blank" rel="noopener">2026-2027 fee list</a>. The other rules are from the 2025-2026 student guide. Check with the secretariat before you pay.</p>`:""}
-${account()}<p><a class="btn" href="#leader">${edit?"Open the leader dashboard":"I am the group leader"}</a></p>`;
+<div class="row"><a class="btn" href="#me">My dashboard and account</a></div><p><a class="btn" href="#leader">${edit?"Open the leader dashboard":"I am the group leader"}</a></p>`;
 }
 
 /* ---------- dialogs ---------- */
@@ -666,6 +685,7 @@ const forms={
    go:v=>{enter(()=>signUp(v),e=>e?.done?"Almost done. Open the email we sent you, confirm your address, then sign in.":e?.code==="user_already_exists"?"This email already has an account. Sign in instead.":e?.code==="weak_password"?"This password is too easy. Choose a longer one.":e?.code==="email_address_not_authorized"?"New accounts are not open yet. You can use the site without one.":e?.status===429?"Too many new accounts right now. Try again later.":e?.status?"This did not work. Check your email address.":"No connection. Try again.");return"One moment…"}}),
  task:()=>({t:"Add a task",b:inp("title","What needs doing","","required maxlength=140")+inp("due","By","","type=date")+inp("note","Details","","maxlength=300"),go:v=>save("tasks","x"+newId(),{...v,done:false})}),
  news:a=>({t:"Post a notice",b:F("text","Notice",`<textarea id="f-text" name="text" required maxlength="1000" style="min-height:110px"></textarea>`)+`<div class="grid2">${sel("g","For",GR(),a.g||"all")+inp("until","Show until",clamp(add(today(),7)),"type=date")}</div>`,go:v=>save("news","x"+newId(),v)}),
+ me:()=>({t:"Your name",b:inp("name","Name",V.name,"maxlength=40 autocomplete=given-name")+`<p class="sm mut">Only you see it.</p>`,go:v=>{pref("name",v.name.trim());render()}}),
  leader:()=>({t:"Name of the group leader",b:inp("name","Name",leaderName(),"maxlength=80 autocomplete=name")+`<p class="sm mut">Only the leaders of ${esc(cls().short)} can see it.</p>`,go:v=>save("roster","leader",v.name.trim()?{name:v.name.trim()}:null)}),
  roster:a=>{const g=a.g||scope()[0],old=people(g);return{t:`Names in ${g}`,b:F("names","One name per line",`<textarea id="f-names" name="names">${esc(old.map(p=>p.name).join("\n"))}</textarea>`)+`<p class="sm mut">Only group leaders can see names and absences. If you remove a name, its absences are hidden too.</p>`,go:v=>{const want=[...new Set(v.names.split("\n").map(s=>s.trim().slice(0,80)).filter(Boolean))];
    for(const p of old)if(!want.includes(p.name))save("roster",p.id,null);
@@ -733,9 +753,11 @@ async function saveIcs(){
 
 /* ---------- wiring ---------- */
 const themeName=()=>{const n=document.documentElement.dataset.theme==="dark"?"Light mode":"Dark mode",b=$("theme");b.setAttribute("aria-label",n);b.title=n;b.querySelector("span").textContent=n};themeName();
-const views={year:vYear,day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,leader:vLeader};
+const views={year:vYear,day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,me:vMe,leader:vLeader};
+const menu=on=>{const r=document.documentElement;if(on===r.classList.contains("open"))return;r.classList.toggle("open",on);$("menu").setAttribute("aria-expanded",on);for(const x of[document.querySelector("body>header"),document.querySelector("main")])x.inert=on;$(on?"shut":"menu").focus({preventScroll:true})};
+document.addEventListener("keydown",e=>{if(e.key==="Escape")menu(false)});phone.addEventListener("change",()=>menu(false));$("nav").addEventListener("click",e=>{if(e.target.closest("a"))menu(false)});
 function chrome(){
-  const pick=!groups().includes(V.grp)||V.pick;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").textContent=V.grp?`Group ${V.grp} (change)`:"";$("grp").hidden=pick;$("nav").hidden=pick;$("nav").classList.toggle("six",edit);$("editTab").hidden=!edit;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
+  const pick=!groups().includes(V.grp)||V.pick;$("cls").textContent=pick&&CLASSES.length>1?"Class schedule":cls().short;$("grp").innerHTML=V.grp?`Group ${esc(V.grp)}<i style="font-style:normal"> (change)</i>`:"";$("grp").hidden=pick;$("side").hidden=pick;$("me").hidden=pick;document.body.classList.toggle("nogrp",!!pick);$("cls2").textContent=cls().short;$("ava").innerHTML=face();V.view==="me"?$("me").setAttribute("aria-current","page"):$("me").removeAttribute("aria-current");$("editTab").hidden=!edit;$("v-pick").hidden=!pick;if(!pick)$("v-pick").textContent="";
   for(const x of document.querySelectorAll("nav a"))x.hash==="#"+(V.view==="leader"&&!edit?"guide":V.view==="year"?"week":V.view)?x.setAttribute("aria-current","page"):x.removeAttribute("aria-current");
   for(const k in views)$("v-"+k).hidden=pick||k!==V.view;return pick;
 }
@@ -745,7 +767,7 @@ function render(){
   const id=f?.id,op=[...document.querySelectorAll("details[open]")].map(x=>x.id);views[V.view]();for(const i of op)$(i)?.setAttribute("open","");if(id&&!$("dlg").open)$(id)?.focus?.({preventScroll:true});
 }
 document.addEventListener("focusout",e=>{if(e.target.id==="msgt"&&render.late){render.late=0;setTimeout(()=>{if(!render.keep)render()},400)}});
-function route(){const h=location.hash.slice(1);if(h==="week"&&V.view==="leader"&&groups().includes(V.ag))V.wg=V.ag;V.view=views[h]?h:"day";render();scrollTo(0,0)}
+function route(){const h=location.hash.slice(1);menu(false);if(h==="week"&&V.view==="leader"&&groups().includes(V.ag))V.wg=V.ag;V.view=views[h]?h:"day";render();scrollTo(0,0)}
 addEventListener("hashchange",route);
 document.addEventListener("click",e=>{
   const tk=e.target;if(edit&&tk.dataset?.day&&tk.closest(".mv")){const x=tk.closest(".mv"),r=tk.getBoundingClientRect(),h=Math.floor((x.dataset.v?(e.clientY-r.top)/r.height:(e.clientX-r.left)/r.width)*x.dataset.n);return openSlot(tk.dataset.day,hm((+x.dataset.lo+Math.max(0,h))*60))}
@@ -756,7 +778,7 @@ document.addEventListener("click",e=>{
   if(q.form)return openForm(q.form,{id,date:q.date,s:q.s,g:q.g,sid:q.sid,gs:q.gs?.split("|"),keep:q.sid&&sheet?[...sheet.absent]:null});
   if(q.place){if($("dlg").open)close();const go=()=>{big.focus(q.place);$("bigmap").scrollIntoView({block:"center"})};if(V.view==="map")go();else{location.hash="map";setTimeout(go,80)}return}
   const t=today();
-  ({regrp(){V.pick=1;render()},reclass(){V.pick=2;render()},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
+  ({menu(){menu(true)},shut(){menu(false)},regrp(){V.pick=1;render()},reclass(){V.pick=2;render()},today(){V.day=clamp(t);render()},tomorrow(){V.day=null;render()},
     wk(){const m=V.week||thisWeek(),n=add(m,+q.n);if(add(n,6)>=FIRST&&n<=LAST)V.week=n;render()},wk0(){V.week=null;render()},
     hide(){takeOut(id,q.name)},mine(){openMine()},part(){flip(id);render();openMine()},allmine(){pref("hide",[]);render();openMine()},online(){close();const x=classes(q.date).find(c=>c.sid===id);if(x)change([[x.ck,dayDoc(x,x.date,{place:"online"})]],"Online on that day.")},optq(){save("settings","opt",{...data.settings.opt,[id]:q.v==="1"}).then(ok=>ok&&toast("Saved."));openItem("class",q.sid,q.date)},delmine(){close();const old=V.own;pref("own",old.filter(o=>o.id!==id));render();toast("Deleted from your schedule.",()=>{pref("own",old);render()})},attq(){save("settings","att",{...data.settings.att,[id]:q.v}).then(ok=>ok&&toast("Saved."));openItem("class",q.sid,q.date)},look(){pref("list",id?1:0);render()},
     goneBase(){close();const own=data.changes[id]?.k==="add"&&verAt(data.changes[id],q.date),end=add(monday(q.date),-1);change([[id,own?(own.date>end?null:{...data.changes[id],until:end}):evolve(id,{k:"gone"},q.date)]],"Removed from this week on.")},goneExam(){close();save("exams",id,files().EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){close();save("settings","off",{...data.settings.off,[id]:""})},
