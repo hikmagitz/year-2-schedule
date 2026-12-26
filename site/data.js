@@ -83,6 +83,7 @@ const TASKS=[
 const INSTAL=[["2026-09-25","First instalment"],["2026-12-11","Second instalment"],["2027-03-09","Third instalment"],["2027-05-07","Fourth instalment"]];
 const FEES=[["Resit this year, session I","250 lei"],["Resit this year, session II","500 lei"],["Exam failed or not taken in a previous year","600 lei"],["Difference exam","500 lei"],["Exam to improve a mark","500 lei"],["Redoing one practical lab","600 lei"]];
 
-// The built-in class. Other classes are rows in the schedule_classes table; their leaders fill them in on the site.
+// The built-in classes. Years I and III are in years.js. Other classes are rows in the schedule_classes table; their leaders fill them in on the site.
 const HOME={id:"medicine-en-2",name:"Medicine in English, Year II",short:"Year II",groups:["E21","E22","E23","E24"]};
-const FILES={[HOME.id]:{TT,EXAMS,TASKS,INSTAL}},NOFILES={TT:[],EXAMS:[],TASKS:[],INSTAL:[]};
+const FILES={[HOME.id]:{TT,EXAMS,TASKS,INSTAL,SUBJ:Object.keys(SUBJ),COST:["12,500","15,500"],UP:["Year III","120","165 for Year IV, 240 for Year V, 285 for Year VI"],
+  MISSING:"Deontology and Physical Education have no dates yet. They will show here when your group leader adds them.",EXNOTE:" The practical tests are only in the class file.",TUTOR:'<p><b>Year tutor:</b> Dr Ioana Munteanu, <a href="mailto:ioana.munteanu@prof.utm.ro">ioana.munteanu@prof.utm.ro</a> (from last year\'s list)</p>'}},NOFILES={TT:[],EXAMS:[],TASKS:[],INSTAL:[],SUBJ:[],COST:[],UP:[]};
