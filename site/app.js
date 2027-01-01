@@ -4,8 +4,9 @@ const WD=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"
 const mem={get(k,d){try{return JSON.parse(localStorage.getItem("y2."+k))??d}catch{return d}},set(k,v){try{localStorage.setItem("y2."+k,JSON.stringify(v))}catch{}}};
 
 /* ---------- which class ---------- */
-let CLASSES=BUILTIN;
-const classOf=id=>CLASSES.find(c=>c.id===id)||BUILTIN.find(c=>c.id===id),own1=()=>classOf(V.cls)||HOME,cls=()=>V.as&&classOf(V.as)||own1(),files=()=>FILES[cls().id]||NOFILES,home=()=>Object.hasOwn(FILES,cls().id),groups=()=>cls().groups;
+// Only the classes this person may see: the database sends the live ones, and all of them to an admin. Until then: last time's list, or the home class.
+const heard=mem.get("classes",[]);let CLASSES=Array.isArray(heard)&&heard.length&&heard.every(c=>c?.id&&Array.isArray(c.groups))?heard:[HOME];
+const classOf=id=>CLASSES.find(c=>c.id===id)||BUILTIN.find(c=>c.id===id),own1=()=>CLASSES.find(c=>c.id===V.cls)||HOME,cls=()=>V.as&&classOf(V.as)||own1(),files=()=>FILES[cls().id]||NOFILES,home=()=>Object.hasOwn(FILES,cls().id),groups=()=>cls().groups;
 
 /* ---------- dates: plain strings, Bucharest clock ---------- */
 const D=d=>new Date(d+"T12:00:00Z"),iso=x=>x.toISOString().slice(0,10),add=(d,n)=>{const x=D(d);x.setUTCDate(x.getUTCDate()+n);return iso(x)};
@@ -101,17 +102,17 @@ async function loadMe(){
   const fresh1=V.own.filter(o=>o.n);if(!d){if(V.grp)saveMe();return}
   if((+d.ay||2026)<V.ay&&V.grp){V.name||=text(d.name).slice(0,40);mem.set("name",V.name);return saveMe()} // the new year was already chosen on this device
   if(Array.isArray(d.own)||fresh1.length){V.own=[...(d.own||[]),...fresh1.filter(o=>!(d.own||[]).some(r=>r.id===o.id))].filter(o=>o&&typeof o.id==="string"&&isD(o.date)&&okT(o.s)&&okT(o.e)).map(({n,...o})=>o).slice(0,60);if(fresh1.length)setTimeout(saveMe)}
-  V.ay=+d.ay||2026;V.done=+d.done||0;if(classOf(d.cls))V.cls=d.cls;if(own1().groups.includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>typeof k==="string"&&k.length<60).slice(0,100);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;if(typeof d.name==="string")V.name=d.name.slice(0,40);
+  V.ay=+d.ay||2026;V.done=+d.done||0;if(classOf(d.cls))V.cls=d.cls;if((classOf(V.cls)||HOME).groups.includes(d.grp)){V.grp=d.grp;V.pick=0}if(Array.isArray(d.hide))V.hide=d.hide.filter(k=>typeof k==="string"&&k.length<60).slice(0,100);if(okT(d.hour))V.hour=d.hour;V.list=d.list?1:0;if(typeof d.name==="string")V.name=d.name.slice(0,40);
   for(const[k,v]of Object.entries(mine()))mem.set(k,v);
 }
 async function saveMe(){if(!auth?.u)return;await fresh();if(auth)api("/rest/v1/schedule_users?on_conflict=uid",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({uid:auth.u,data:mine()})}).then(r=>{if(!r.ok)throw 0}).catch(()=>toast("Your choice is saved on this device only."))}
 const pref=(k,v)=>{V[k]=v;mem.set(k,v);saveMe()};
 let renewing;const fresh=()=>renewing||=renew().finally(()=>renewing=null);
 async function renew(){if(auth&&Date.now()>auth.x)try{await token({refresh_token:auth.r},"refresh_token")}catch(e){if(e.status)signOut()}}
-function signOut(){if(auth)api("/auth/v1/logout?scope=local",{method:"POST"}).catch(()=>{});auth=null;edit=lead=false;admin=accounts=null;leaveAs();V.own=[];mem.set("own",[]);V.name="";mem.set("name","");$("v-me").textContent="";mem.set("auth",null);for(const c of["tasks","roster","attendance"])data[c]={};render()}
+function signOut(){if(auth)api("/auth/v1/logout?scope=local",{method:"POST"}).catch(()=>{});auth=null;edit=lead=false;admin=accounts=null;leaveAs();V.own=[];mem.set("own",[]);V.name="";mem.set("name","");$("v-me").textContent="";mem.set("auth",null);CLASSES=[own1()];mem.set("classes",CLASSES);pull().catch(()=>{});for(const c of["tasks","roster","attendance"])data[c]={};render()}
 async function pull(){
   await fresh();
-  const cr=await api("/rest/v1/schedule_classes?select=id,name,short,groups&order=name").catch(()=>0),cl=cr&&cr.ok?await cr.json():[],was=JSON.stringify(CLASSES);if(cl.length)CLASSES=cl;
+  const cr=await api("/rest/v1/schedule_classes?select=id,name,short,groups&order=name").catch(()=>0),cl=cr&&cr.ok?await cr.json():[],was=JSON.stringify(CLASSES);if(cl.length){CLASSES=cl;mem.set("classes",cl)}
   const at=cls().id,r=await api("/rest/v1/schedule_docs?select=col,id,data&cls=eq."+at);if(!r.ok)throw{code:"unavailable"};
   const rows=await r.json(),n=Object.fromEntries(Object.keys(data).map(k=>[k,{}]));
   for(const x of rows)if(n[x.col])n[x.col][x.id]=x.data;
@@ -287,7 +288,7 @@ const newsBox=()=>Object.entries(data.news).filter(([,n])=>!n.day&&(n.g==="all"|
 const inDays=n=>n===0?"today":n===1?"tomorrow":`in ${n} days`;
 const goneBy=()=>`31 December ${(V.done||V.ay)+1}`;
 function askYear(){ // once, when a new school year starts
-  const c=own1(),y=yearOf(c),next=y&&y<6&&classOf(c.id.replace(/\d$/,y+1)),n=nowAY(),fin=y===6;
+  const c=own1(),y=yearOf(c),next=y&&y<6&&CLASSES.find(k=>k.id===c.id.replace(/\d$/,y+1)),n=nowAY(),fin=y===6;
   $("v-pick").innerHTML=LANG.menu("lang2")+`<p class="lead" style="margin:0">A new school year starts: ${n}-${n+1}</p><h1>${fin?"Did you finish Year VI?":next?`Are you in ${esc(next.short)} now?`:"Which class are you in now?"}</h1><div class="pickc">${fin?`<button class="btn main" data-act="fin">Yes, I finished</button>`:next?`<button class="btn main" data-cls="${esc(next.id)}">Yes, I am in ${esc(next.short)}</button>`:""}<button class="btn" data-cls="${esc(c.id)}">${fin||next?"No, ":""}I am still in ${esc(c.short)}</button><button class="btn" data-act="reclass">Another class</button></div><p class="lead">Then you choose your group. ${fin&&auth?`If you finished, your account is deleted after ${goneBy()}.`:"The classes you added or took out last year are cleared."}</p>`;
 }
 function vPick(){
@@ -640,7 +641,8 @@ ${home()?`<div class="box"><h2>Faculty secretariat</h2><p>Monday 12:00 to 14:00<
 <div class="box"><h2>Days off</h2><ul class="plain">${Object.entries(daysOff()).sort().filter(([d])=>d>=t).map(([d,n])=>`<li class="head"><span>${long(d)}: ${esc(n)}</span><button class="btn" data-act="unoff" data-id="${d}">There is school</button></li>`).join("")}</ul><button class="btn main" data-form="off">Add a day off</button></div>
 <div class="box"><h2>Attendance and optional classes</h2><p class="mut">Is attendance taken, and is the class optional? Students see both on each class. It counts for every week.</p><ul class="plain">${allClasses().map(x=>`<li class="nd2"><label for="q-${esc(x.bid)}"><b>${esc(x.title)}</b><br><span class="mut sm">${esc(`${x.type}, ${WD[x.wd].slice(0,3)} ${x.s}${x.g.length<groups().length&&!x.g.includes("all")?`, only ${x.g.join(", ")}`:""}`)}</span></label><select id="q-${esc(x.bid)}" data-need="${esc(x.bid)}">${[["yes","Yes"],["no","No"],["unknown","Not known"]].map(([v,l])=>`<option value="${v}" ${needs(x)===v?"selected":""}>${l}</option>`).join("")}</select><label class="row"><input type="checkbox" class="cb" data-opt="${esc(x.bid)}" id="o-${esc(x.bid)}" ${optional(x)?"checked":""}>Optional</label></li>`).join("")||"<li>No classes yet.</li>"}</ul></div>
 <div class="box"><h2>Names</h2><p class="mut">Only group leaders can see them. They are used for attendance.</p><ul class="plain">${groups().map(g=>`<li class="head"><span><b>${esc(g)}</b>: ${people(g).length} names</span><button class="btn" data-form="roster" data-g="${esc(g)}">${people(g).length?"Edit names":"Add names"}</button></li>`).join("")}</ul></div>
-${mode==="site"?`<div class="box"><h2>Your account</h2><p>Signed in as <b>${esc(auth?.m||"")}</b>.</p><button class="btn" data-act="signout">Sign out</button></div>`:""}</div>`;
+${mode==="site"?`<div class="box"><h2>Your account</h2><p>Signed in as <b>${esc(auth?.m||"")}</b>.</p><button class="btn" data-act="signout">Sign out</button></div>`:""}
+<div class="box"><h2>Colors</h2>${themeBtn()}</div></div>`;
   }};
 function vLeader(){
   if(!edit){$("v-leader").innerHTML=`<h1>Group leader</h1><p class="lead">This page is for the group leader. Everyone can use the message below.</p>${mode==="site"?`<button class="btn main" data-form="signin">Sign in</button>`:""}<div style="max-width:640px">${msgBox([grp()])}</div>`;return}
@@ -648,6 +650,8 @@ function vLeader(){
   $("v-leader").innerHTML=`<div><h1>Leader dashboard</h1><p class="lead who1">${leaderName()?`<b>${esc(leaderName())}</b>, leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Change</button>`:lead?`Leader of ${esc(cls().name)} <button class="btn small" data-form="leader">Add your name</button>`:`${esc(cls().name)}. No leader name yet. <button class="btn small" data-form="leader">Add it</button>`}</p></div><div class="tabs" role="group" aria-label="Dashboard">${[["home","Overview"],["att","Attendance",n],["todo","To do",open.length],["settings","Settings"]].map(([k,l,c])=>`<button data-act="tab" data-id="${k}" id="tab-${k}" aria-pressed="${k===tab}">${l}${c&&!phone.matches?`<i>${c}</i>`:""}</button>`).join("")}</div>${(tab==="home"||tab==="att")&&groups().length>1?`<div class="swap" role="group" aria-label="Who" data-who>${[["","Whole class"],...groups().map(g=>[g,g])].map(([k,l])=>`<button class="btn" data-act="agrp" data-id="${esc(k)}" aria-pressed="${k===(groups().includes(V.ag)?V.ag:"")}">${esc(l)}</button>`).join("")}</div>`:""}${leaderTabs[tab](open,tl)}`;
 }
 
+// Light unless the person chose dark here. The theme of the device does not count.
+const dark=()=>document.documentElement.dataset.theme==="dark",themeBtn=()=>`<button class="btn" data-act="theme">${dark()?"Light mode":"Dark mode"}</button>`;
 const account=()=>mode!=="site"?"":`<div class="note" id="account"><h2>Your account</h2>${auth?`<p>You are signed in as <b>${esc(auth.m||"")}</b>. Your group and choices are saved for all your devices.</p><button class="btn" data-act="signout">Sign out</button>`:`<p>You do not need one. With an account, your group and your choices are the same on your phone and your computer.</p><div class="row"><button class="btn main" data-form="signup">Make an account</button><button class="btn" data-form="signin">Sign in</button>${gBtn()}</div>`}</div>`;
 /* ---------- my dashboard: one page for each person, the leader too ---------- */
 const myName=()=>V.name||(lead&&!V.as?leaderName():""),face=()=>{const n=myName()||(auth?.m||"");return n?esc([...n][0].toUpperCase()):`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.5-6 8-6s8 2 8 6"/></svg>`};
@@ -666,7 +670,8 @@ ${admin&&!V.as?`<div class="box"><div class="head"><h2>You are the admin</h2><a 
 <div class="two"><div class="box"><h2>${nx?.exam?"My next exam":"My next class"}</h2>${nx?`<p class="lead"><b>${when(nx)}</b></p><h3>${esc(nx.title)}</h3><p>${esc(where(nx))}</p><div class="row">${go(nx.place)}<a class="btn" href="#week">See my week</a></div>`:"<p>Nothing planned yet.</p>"}</div>
 <div class="box"><h2>Notes for the next 7 days</h2>${nt.length?nt.map(n=>`<p class="dn"><b>${short(n.date)}${n.s?", "+n.s:""}:</b> <span data-u>${esc(n.text)}</span></p>`).join(""):"<p>No notes from your group leader.</p>"}</div></div>
 <div class="box"><div class="head"><h2>My courses, semester ${semester()}</h2><button class="btn" data-act="mine">Choose my classes</button></div>${subs.size?`<ul class="subs">${[...subs.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,s])=>{const e=s.x.subj?ex.filter(e=>e.subj===s.x.subj):[];return `<li><b>${esc(k)}</b>${optTag(s.x)}<br>${s.next?`Next: ${when(s.next)}. ${s.l} ${s.l===1?"class":"classes"} left.`:"No more classes this semester."}${e.length?`<br>${e.map(e=>`${esc(e.title)} exam: ${long(e.date)}${e.s?`, ${e.s}`:""}`).join("<br>")}`:""}${home()&&s.pr&&!s.x.mine?`<br><span class="mut">You can miss ${Math.floor(s.pr*.3)} of the ${s.pr} practicals (70% rule).</span>`:""}</li>`}).join("")}</ul>`:`<p>${semester()===2?"The new timetable is not out yet.":"No classes yet."}</p>`}${V.hide.length?`<p class="sm mut">You took some classes out of your schedule. They are not counted here.</p>`:""}</div>
-${auth&&mode==="site"?account():""}`;
+${auth&&mode==="site"?account():""}
+<div class="box" id="looks"><h2>Settings</h2>${themeBtn()}</div>`;
 }
 function vGuide(){
   const t=today(),next=files().INSTAL.find(x=>x[0]>=t),fee=n=>FEES[n][1],mail=`<a href="mailto:medicina.generala@univ.utm.ro">medicina.generala@univ.utm.ro</a>`;
@@ -813,8 +818,7 @@ function vAdmin(){
 document.addEventListener("input",e=>{if(e.target.id==="aq"){V.q=e.target.value;const p=e.target.selectionStart;render();$("aq")?.setSelectionRange(p,p)}});
 
 /* ---------- wiring ---------- */
-$("theme").insertAdjacentHTML("beforebegin",LANG.menu("lang"));
-const themeName=()=>{const n=document.documentElement.dataset.theme==="dark"?"Light mode":"Dark mode",b=$("theme");b.setAttribute("aria-label",n);b.title=n;b.querySelector("span").textContent=n};themeName();
+$("side").insertAdjacentHTML("beforeend",LANG.menu("lang"));
 const views={year:vYear,day:vDay,week:vWeek,exams:vExams,map:vMap,guide:vGuide,me:vMe,leader:vLeader,admin:vAdmin};
 const menu=on=>{const r=document.documentElement;if(on===r.classList.contains("open"))return;r.classList.toggle("open",on);$("menu").setAttribute("aria-expanded",on);for(const x of[document.querySelector("body>header"),document.querySelector("main")])x.inert=on;$(on?"shut":"menu").focus({preventScroll:true})};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")menu(false)});phone.addEventListener("change",()=>menu(false));$("nav").addEventListener("click",e=>{if(e.target.closest("a"))menu(false)});
@@ -848,7 +852,7 @@ document.addEventListener("click",e=>{
     hide(){takeOut(id,q.name)},mine(){openMine()},part(){flip(id);render();openMine()},allmine(){pref("hide",[]);render();openMine()},online(){close();const x=classes(q.date).find(c=>c.sid===id);if(x)change([[x.ck,dayDoc(x,x.date,{place:"online"})]],"Online on that day.")},optq(){save("settings","opt",{...data.settings.opt,[id]:q.v==="1"}).then(ok=>ok&&toast("Saved."));openItem("class",q.sid,q.date)},delmine(){close();const old=V.own;pref("own",old.filter(o=>o.id!==id));render();toast("Deleted from your schedule.",()=>{pref("own",old);render()})},attq(){save("settings","att",{...data.settings.att,[id]:q.v}).then(ok=>ok&&toast("Saved."));openItem("class",q.sid,q.date)},look(){pref("list",id?1:0);render()},
     goneBase(){close();const own=data.changes[id]?.k==="add"&&verAt(data.changes[id],q.date),end=add(monday(q.date),-1);change([[id,own?(own.date>end?null:{...data.changes[id],until:end}):evolve(id,{k:"gone"},q.date)]],"Removed from this week on.")},goneExam(){close();save("exams",id,files().EXAMS.some(x=>x.id===id)?{k:"gone"}:null)},unexam(){save("exams",id,null)},unoff(){close();save("settings","off",{...data.settings.off,[id]:""})},
     flip(){save("settings","main",{...data.settings.main,flip:!data.settings.main?.flip});toast("Odd and even weeks swapped for everyone.")},
-    theme(){const k=document.documentElement.dataset.theme==="dark";if(k)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme="dark";mem.set("theme",k?"light":"dark");document.querySelector("[name=theme-color]").content=k?"#fbf8f5":"#0d151d";themeName()},
+    theme(){const k=dark();if(k)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme="dark";mem.set("theme",k?"light":"dark");document.querySelector("[name=theme-color]").content=k?"#fbf8f5":"#0d151d";for(const b of document.querySelectorAll("[data-act=theme]"))b.textContent=k?"Dark mode":"Light mode"},
     google:()=>toGoogle(),ics:saveIcs,close,signout:signOut,unnews(){save("news",id,null)},untask(){save("tasks",id,files().TASKS.some(x=>x.id===id)?{gone:true}:null)},
     cancel(){close();const c=data.changes[id];change([[id,{...(c?.to?c:{}),k:"cancel",note:""}]],"Cancelled for that day.")},restore(){close();change([[id,data.changes[id]?.prev||null]],"Changed back.")},drop(){close();change([[id,null]],"Deleted.")},
     mvone(){doMove(0)},mvall(){doMove(1)},day(){openDay(q.date)},unnote(){close();const old=data.news[id];save("news",id,null).then(ok=>ok&&toast("Note removed.",()=>save("news",id,old)))},seeweek(){close();V.week=monday(clamp(q.date));location.hash="week"},

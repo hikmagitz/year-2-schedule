@@ -133,9 +133,9 @@ create extension if not exists pg_cron;
 select cron.schedule('schedule-nightly', '10 22 * * *', 'select public.schedule_nightly()');
 
 insert into public.schedule_classes(id,name,short,groups,live) values
-  ('medicine-en-1','Medicine in English, Year I','Year I','{E11,E12,E13,E14}',true),
-  ('medicine-en-3','Medicine in English, Year III','Year III','{E31,E32,E33,E34,E35}',true),
-  ('medicine-en-4','Medicine in English, Year IV','Year IV','{E41,E42,E43,E44,E45}',true),
-  ('medicine-en-5','Medicine in English, Year V','Year V','{E51,E52,E53,E54,E55}',true),
-  ('medicine-en-6','Medicine in English, Year VI','Year VI','{E61,E62,E63,E64,E65}',true)
+  ('medicine-en-1','Medicine in English, Year I','Year I','{E11,E12,E13,E14}',false),
+  ('medicine-en-3','Medicine in English, Year III','Year III','{E31,E32,E33,E34,E35}',false),
+  ('medicine-en-4','Medicine in English, Year IV','Year IV','{E41,E42,E43,E44,E45}',false),
+  ('medicine-en-5','Medicine in English, Year V','Year V','{E51,E52,E53,E54,E55}',false),
+  ('medicine-en-6','Medicine in English, Year VI','Year VI','{E61,E62,E63,E64,E65}',false)
   on conflict (id) do nothing;

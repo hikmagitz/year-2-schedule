@@ -288,6 +288,7 @@ Clear this attendance|Effacer ces présences|Șterge această prezență|Diese A
 Close the menu|Fermer le menu|Închide meniul|Menü schließen
 Close|Fermer|Închide|Schließen
 Collect the names of people with missed labs|Noter les noms de ceux qui ont manqué des TP|Strânge numele celor cu lucrări lipsă|Namen der Leute mit verpassten Praktika sammeln
+Colors|Couleurs|Culori|Farben
 Confirm where the {} exam is|Confirmer le lieu de l'examen {}|Confirmă unde e examenul {}|Ort der Prüfung {} bestätigen
 Confirmed, remove the warning|Confirmé, enlever l'avertissement|Confirmat, scoate avertizarea|Bestätigt, Warnung entfernen
 Continue with Google|Continuer avec Google|Continuă cu Google|Weiter mit Google
